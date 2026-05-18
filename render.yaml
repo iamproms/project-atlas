@@ -1,0 +1,58 @@
+services:
+  # ----------------------------------------
+  # 1. Database Service
+  # ----------------------------------------
+  - type: pserv
+    name: project-atlas-db
+    env: postgres
+    plan: free # Change this if you need a paid tier
+    databaseName: project_atlas
+    user: atlas_user
+
+  # ----------------------------------------
+  # 2. Backend API (FastAPI)
+  # ----------------------------------------
+  - type: web
+    name: project-atlas-backend
+    env: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: .
+    plan: free
+    healthCheckPath: /docs # Adjust if you have a specific health check endpoint
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: project-atlas-db
+          property: connectionString
+      - key: SECRET_KEY
+        generateValue: true
+      - key: ALGORITHM
+        value: HS256
+      - key: ACCESS_TOKEN_EXPIRE_MINUTES
+        value: "30"
+      - key: REFRESH_TOKEN_EXPIRE_DAYS
+        value: "7"
+      # IMPORTANT: Set this manually in the Render dashboard if you use Resend
+      - key: RESEND_API_KEY
+        sync: false 
+
+  # ----------------------------------------
+  # 3. Frontend (React / Vite)
+  # ----------------------------------------
+  - type: web
+    name: project-atlas-frontend
+    env: static
+    buildCommand: npm install && npm run build
+    staticPublishPath: ./frontend/dist
+    rootDir: frontend
+    envVars:
+      - key: VITE_API_URL
+        fromService:
+          type: web
+          name: project-atlas-backend
+          envVarKey: RENDER_EXTERNAL_URL
+    # Rewrite all paths to index.html for React Router (SPA)
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
