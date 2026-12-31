@@ -1,21 +1,26 @@
+import uuid
+import secrets
 import os
 import resend
-from fastapi import FastAPI, Depends, HTTPException, status, Form
+from fastapi import FastAPI, Depends, HTTPException, status, Form, Header
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
+
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
-from typing import Annotated
+
 from . import models, schemas, auth, database
-from .routers import habits, projects, daily_notes, expenses, search, budgets, todos, learning, workouts, user_data, ai, resources, vision, uploads
+from .routers import capture
+from .routers import habits, projects, daily_notes, expenses, search, budgets, todos, learning, workouts, user_data, ai, resources, vision
 from datetime import timedelta
-from jose import JWTError, jwt
+
 
 app = FastAPI(title="Atlas API")
 
 @app.on_event("startup")
 async def startup():
-    # Create tables if they don't exist
+    # Persistent databases must be upgraded explicitly through Alembic.
+    if database.engine.dialect.name != "sqlite" or database.engine.url.database != ":memory:":
+        return
     async with database.engine.begin() as conn:
         await conn.run_sync(models.Base.metadata.create_all)
     
@@ -23,15 +28,19 @@ async def startup():
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=os.getenv("WEB_ORIGINS", "http://localhost:5173").split(","),
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
 @app.post("/auth/register", response_model=schemas.User, status_code=status.HTTP_201_CREATED)
-async def register(user_in: schemas.UserCreate, db: AsyncSession = Depends(database.get_db)):
-    # Normalize email to lowercase
+async def register(user_in: schemas.UserCreate, setup_key: str = Header(""), db: AsyncSession = Depends(database.get_db)):
+    expected = os.getenv("OWNER_SETUP_KEY")
+    if not expected or not secrets.compare_digest(setup_key.encode(), expected.encode()):
+        raise HTTPException(403, "Registration closed")
+    if user_in.email.lower() != os.getenv("OWNER_EMAIL", "").strip().lower():
+        raise HTTPException(403, "Registration closed")
     email_lower = user_in.email.lower().strip()
     from sqlalchemy import func
     result = await db.execute(select(models.User).where(func.lower(models.User.email) == email_lower))
@@ -52,6 +61,7 @@ async def register(user_in: schemas.UserCreate, db: AsyncSession = Depends(datab
     await db.refresh(db_user)
     return db_user
 
+app.include_router(capture.router)
 app.include_router(habits.router)
 app.include_router(projects.router)
 app.include_router(daily_notes.router)
@@ -65,7 +75,7 @@ app.include_router(user_data.router)
 app.include_router(ai.router)
 app.include_router(resources.router)
 app.include_router(vision.router)
-app.include_router(uploads.router)
+
 
 @app.post("/auth/login", response_model=schemas.Token)
 async def login(
@@ -95,14 +105,20 @@ async def login(
             headers={"WWW-Authenticate": "Bearer"},
         )
     
-    access_token = auth.create_access_token(data={"sub": str(user.id)})
-    refresh_token = auth.create_refresh_token(data={"sub": str(user.id)})
-    
-    return {
-        "access_token": access_token,
-        "refresh_token": refresh_token,
-        "token_type": "bearer"
-    }
+    sid, nonce = uuid.uuid4(), uuid.uuid4()
+    await db.execute(models.sessions.insert().values(owner=user.id, id=sid, nonce=nonce))
+    await db.commit()
+    return auth.tokens(user.id, sid, nonce)
+
+
+@app.post("/auth/logout")
+async def logout(token: str = Depends(auth.oauth2_scheme), db: AsyncSession = Depends(database.get_db)):
+    owner, sid = auth.decode(token, "access")
+    sessions = models.sessions
+    await db.execute(sessions.delete().where(sessions.c.owner == owner, sessions.c.id == sid))
+    await db.commit()
+    return {"revoked": True}
+
 
 from pydantic import BaseModel
 class RefreshTokenRequest(BaseModel):
@@ -113,37 +129,17 @@ async def refresh_token(
     refresh_req: RefreshTokenRequest,
     db: AsyncSession = Depends(database.get_db)
 ):
-    credentials_exception = HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Could not validate credentials",
-        headers={"WWW-Authenticate": "Bearer"},
-    )
-    try:
-        payload = jwt.decode(refresh_req.refresh_token, auth.SECRET_KEY, algorithms=[auth.ALGORITHM])
-        user_id_str: str = payload.get("sub")
-        if user_id_str is None:
-            raise credentials_exception
-        if payload.get("type") != "refresh":
-            raise credentials_exception
-            
-        import uuid
-        user_id = uuid.UUID(user_id_str)
-    except Exception:
-        raise credentials_exception
-    
-    result = await db.execute(select(models.User).where(models.User.id == user_id))
-    user = result.scalar_one_or_none()
-    
-    if not user:
-        raise credentials_exception
-    
-    access_token = auth.create_access_token(data={"sub": str(user.id)})
-    
-    return {
-        "access_token": access_token,
-        "refresh_token": refresh_req.refresh_token, # Return same refresh token or rotate
-        "token_type": "bearer"
-    }
+    owner, sid, old = auth.decode(refresh_req.refresh_token, "refresh")
+    nonce = uuid.uuid4()
+    sessions = models.sessions
+    result = await db.execute(sessions.update().where(
+        sessions.c.owner == owner, sessions.c.id == sid, sessions.c.nonce == old
+    ).values(nonce=nonce))
+    if result.rowcount != 1:
+        raise HTTPException(401, "Session expired")
+    await db.commit()
+    return auth.tokens(owner, sid, nonce)
+
 
 @app.post("/auth/forgot-password")
 async def forgot_password(
@@ -159,8 +155,11 @@ async def forgot_password(
         return {"message": "If an account exists with that email, a reset link has been sent."}
     
     # Create a reset token (JWT) valid for 15 minutes
+    reset_id = uuid.uuid4()
+    await db.execute(models.sessions.insert().values(owner=user.id, id=reset_id, nonce=uuid.uuid4()))
+    await db.commit()
     reset_token = auth.create_access_token(
-        data={"sub": str(user.id), "type": "password_reset"},
+        data={"sub": str(user.id), "type": "password_reset", "sid": str(reset_id)},
         expires_delta=timedelta(minutes=15)
     )
     
@@ -187,16 +186,9 @@ async def forgot_password(
                 </div>
             """
         })
-        print(f"✅ Password reset email sent to {user.email}")
-    except Exception as e:
-        print(f"\n⚠️  RESEND EMAIL FAILED (likely onboarding@resend.dev limitation)")
-        print(f"Error: {e}")
-        print(f"\n--- FALLBACK: PASSWORD RESET TOKEN ---")
-        print(f"To: {user.email}")
-        print(f"Token: {reset_token}")
-        print(f"Copy this token to the reset page.")
-        print(f"---------------------------------------\n")
-    
+    except Exception:
+        print("Password reset mail delivery failed")
+
     return {"message": "If an account exists with that email, a reset link has been sent."}
 
 @app.post("/auth/reset-password")
@@ -204,31 +196,24 @@ async def reset_password(
     request: schemas.ResetPasswordRequest,
     db: AsyncSession = Depends(database.get_db)
 ):
-    try:
-        payload = jwt.decode(request.token, auth.SECRET_KEY, algorithms=[auth.ALGORITHM])
-        if payload.get("type") != "password_reset":
-            raise HTTPException(status_code=400, detail="Invalid token type")
-        
-        user_id_str = payload.get("sub")
-        import uuid
-        user_id = uuid.UUID(user_id_str)
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid or expired reset token")
-    
+    user_id, reset_id = auth.decode(request.token, "password_reset")
+    sessions = models.sessions
+    consumed = await db.execute(sessions.delete().where(
+        sessions.c.owner == user_id, sessions.c.id == reset_id))
+    if consumed.rowcount != 1:
+        raise HTTPException(400, "Reset link is no longer valid")
+
     result = await db.execute(select(models.User).where(models.User.id == user_id))
     user = result.scalar_one_or_none()
     
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     
+    await db.execute(models.sessions.delete().where(models.sessions.c.owner == user.id))
     user.hashed_password = auth.get_password_hash(request.new_password)
     await db.commit()
     
     return {"message": "Password has been successfully reset."}
-
-@app.get("/users/me", response_model=schemas.User)
-async def read_users_me(current_user = Depends(auth.get_current_user)):
-    return current_user
 
 @app.get("/health")
 async def health_check():

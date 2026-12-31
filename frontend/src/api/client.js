@@ -21,31 +21,43 @@ api.interceptors.request.use((config) => {
     return config;
 });
 
-api.interceptors.response.use(
-    (response) => response,
-    async (error) => {
-        const originalRequest = error.config;
-        if (error.response?.status === 401 && !originalRequest._retry) {
-            originalRequest._retry = true;
-            const refreshToken = localStorage.getItem('refresh_token');
-            if (refreshToken) {
-                try {
-                    const { data } = await axios.post(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/auth/refresh`, { refresh_token: refreshToken });
-                    localStorage.setItem('access_token', data.access_token);
-
-                    // Update the header for the original request
-                    originalRequest.headers.Authorization = `Bearer ${data.access_token}`;
-                    return api(originalRequest);
-                } catch (err) {
-                    localStorage.removeItem('access_token');
-                    localStorage.removeItem('refresh_token');
-                    window.location.href = '/login';
-                }
-            }
-        }
-        return Promise.reject(error);
+export function clearSession() {
+    for (const storage of [sessionStorage, localStorage]) {
+        storage.removeItem('access_token');
+        storage.removeItem('refresh_token');
     }
-);
+}
+
+let refreshing;
+async function rotate(storage, token) {
+    try {
+        const { data } = await axios.post(`${baseURL}/auth/refresh`, { refresh_token: token });
+        if (storage.getItem('refresh_token') !== token) return;
+        storage.setItem('access_token', data.access_token);
+        storage.setItem('refresh_token', data.refresh_token);
+    } catch (error) {
+        if (error.response?.status === 401 && storage.getItem('refresh_token') === token) {
+            clearSession();
+            window.location.assign('/login');
+        }
+        throw error;
+    }
+}
+
+api.interceptors.response.use(response => response, async error => {
+    const request = error.config;
+    if (error.response?.status !== 401 || request._retry || request.url.startsWith('/auth/')) throw error;
+    const storage = localStorage.getItem('refresh_token') ? localStorage : sessionStorage;
+    const token = storage.getItem('refresh_token');
+    if (!token) throw error;
+    request._retry = true;
+    if (request.headers.Authorization === `Bearer ${storage.getItem('access_token')}`) {
+        refreshing ??= rotate(storage, token).finally(() => { refreshing = undefined; });
+        await refreshing;
+    }
+    if (!storage.getItem('access_token')) throw error;
+    return api(request);
+});
 
 export { baseURL };
 export default api;

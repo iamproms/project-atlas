@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import api from '../api/client';
+import api, { clearSession } from '../api/client';
 
 const AuthContext = createContext(null);
 
@@ -12,16 +12,10 @@ export const AuthProvider = ({ children }) => {
             const token = localStorage.getItem('access_token') || sessionStorage.getItem('access_token');
             if (token) {
                 try {
-                    // Update client with token immediately to prevent 401 on first call
-                    api.defaults.headers.common['Authorization'] = `Bearer ${token}`;
-
                     const { data } = await api.get('/users/me');
                     setUser(data);
                 } catch (err) {
-                    localStorage.removeItem('access_token');
-                    localStorage.removeItem('refresh_token');
-                    sessionStorage.removeItem('access_token');
-                    sessionStorage.removeItem('refresh_token');
+                    if (err.response?.status === 401) clearSession();
                 }
             }
             setLoading(false);
@@ -51,8 +45,11 @@ export const AuthProvider = ({ children }) => {
     };
 
     const logout = () => {
-        localStorage.removeItem('access_token');
-        localStorage.removeItem('refresh_token');
+        const token = localStorage.getItem('access_token') || sessionStorage.getItem('access_token');
+        clearSession();
+        if (token) api.post('/auth/logout', null, {
+            headers: { Authorization: `Bearer ${token}` },
+        }).catch(() => console.warn('Could not revoke remote session'));
         setUser(null);
     };
 

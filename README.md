@@ -1,5 +1,7 @@
 # Project Atlas 🚀
 
+For the Atlas 2.0 branch, follow the [foundation setup and migration notes](docs/atlas-foundation.md) before starting the API.
+
 A premium productivity dashboard with AI assistance, habit tracking, and focus tools.
 
 ## Tech Stack

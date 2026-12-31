@@ -1,6 +1,6 @@
 import os
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional, Union, Any
 from jose import jwt
 from passlib.context import CryptContext
@@ -14,10 +14,8 @@ from . import models, schemas, database
 load_dotenv()
 
 SECRET_KEY = os.getenv("SECRET_KEY")
-if not SECRET_KEY:
-    # Fallback only for development, warn user
-    print("⚠️  WARNING: SECRET_KEY not found in env. Using insecure dev key.")
-    SECRET_KEY = "yoursecretkeyhere"
+if not SECRET_KEY or len(SECRET_KEY.strip()) < 32:
+    raise RuntimeError("Configure SECRET_KEY with at least 32 random characters")
 ALGORITHM = os.getenv("ALGORITHM", "HS256")
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "30"))
 
@@ -34,42 +32,49 @@ def get_password_hash(password: str) -> str:
 def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
     to_encode = data.copy()
     if expires_delta:
-        expire = datetime.utcnow() + expires_delta
+        expire = datetime.now(timezone.utc) + expires_delta
     else:
-        expire = datetime.utcnow() + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+        expire = datetime.now(timezone.utc) + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+    to_encode.setdefault("type", "access")
     to_encode.update({"exp": expire})
     encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
     return encoded_jwt
 
 def create_refresh_token(data: dict) -> str:
     # Refresh token typically has a longer expiration
-    expire = datetime.utcnow() + timedelta(days=7)
+    expire = datetime.now(timezone.utc) + timedelta(days=int(os.getenv("REFRESH_TOKEN_EXPIRE_DAYS", "7")))
     to_encode = data.copy()
     to_encode.update({"exp": expire, "type": "refresh"})
     encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
     return encoded_jwt
 
-async def get_current_user(
-    db: AsyncSession = Depends(database.get_db),
-    token: str = Depends(oauth2_scheme)
-):
-    credentials_exception = HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Could not validate credentials",
-        headers={"WWW-Authenticate": "Bearer"},
-    )
+def decode(token, purpose):
     try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-        user_id_str: str = payload.get("sub")
-        if user_id_str is None:
-            raise credentials_exception
-        token_data = schemas.TokenData(user_id=user_id_str)
-        user_id = uuid.UUID(user_id_str)
-    except Exception:
-        raise credentials_exception
-    
-    result = await db.execute(select(models.User).where(models.User.id == user_id))
-    user = result.scalar_one_or_none()
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM],
+                             options={"require_exp": True, "require_sub": True})
+        if payload.get("type") != purpose:
+            raise ValueError
+        owner, sid = uuid.UUID(payload["sub"]), uuid.UUID(payload["sid"])
+        if purpose == "refresh":
+            return owner, sid, uuid.UUID(payload["jti"])
+        return owner, sid
+    except (jwt.JWTError, KeyError, TypeError, ValueError, AttributeError):
+        raise HTTPException(401, "Invalid or expired credentials")
+
+
+def tokens(owner, sid, nonce):
+    claims = {"sub": str(owner), "sid": str(sid)}
+    return {"access_token": create_access_token(claims),
+            "refresh_token": create_refresh_token(dict(claims, jti=str(nonce))),
+            "token_type": "bearer"}
+
+
+async def get_current_user(db: AsyncSession = Depends(database.get_db),
+                           token: str = Depends(oauth2_scheme)):
+    owner, sid = decode(token, "access")
+    sessions = models.sessions
+    user = await db.scalar(select(models.User).join(sessions, sessions.c.owner == models.User.id)
+                           .where(sessions.c.owner == owner, sessions.c.id == sid))
     if user is None:
-        raise credentials_exception
+        raise HTTPException(401, "Session expired")
     return user

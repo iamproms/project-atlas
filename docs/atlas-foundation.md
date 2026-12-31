@@ -1,0 +1,80 @@
+# Atlas 2.0 foundation
+
+Baseline commit `dbbfc896d599aacd8dd64b43ce92b859adbd125b`. Development branch
+`atlas-2-foundation`. No live service, real database or device data was used.
+
+## M0 verification
+
+The original React build and in-memory API health check passed. No tracked
+automated tests were present. A fresh SQLite upgrade stopped in
+`phase_17_finance` because SQLite cannot alter the budget constraint directly.
+Batch mode now handles the constraint. The previous Alembic head was
+`update_projects_todos`. The new head is `atlas_foundation`.
+
+The deployment helper now refuses to stamp unversioned tables. Persistent
+databases require an explicit migration before startup. The new migration adds
+missing resource, learning and vision schema elements where needed. Tests compare
+column names and fixture values, not every type, index or production constraint.
+
+## Local development
+
+From backend, create a virtual environment and install requirements.txt.
+Use a fresh local database. Set DATABASE_URL to an absolute SQLite URL such
+as `sqlite+aiosqlite:////tmp/atlas-dev.db`. Generate a private SECRET_KEY with
+`openssl rand -hex 32`. Set WEB_ORIGINS to the comma-separated web origins
+without spaces. The default is http://localhost:5173. ATLAS_TIMEZONE defaults
+to Africa/Lagos. Keep it stable for the dataset.
+
+```sh
+python -m unittest discover -s tests
+python fix_migration.py
+uvicorn app.main:app --reload
+```
+
+Tests use disposable SQLite and uvloop on Linux. The original sandbox event
+loop stalled on aiosqlite. The web client builds with `npm ci` and
+`npm run build` in frontend. Use `npm run dev` for local review.
+
+For a new local owner only, set OWNER_EMAIL and a separate random
+OWNER_SETUP_KEY in the API environment. Use the local /docs registration
+operation with the setup-key header and matching email, full_name and password.
+Unset both provisioning values and restart. Existing owners sign in again.
+Old tokens have no session ID. Refresh rotates the token and logout revokes the
+device session when online. Password reset revokes sessions. Configure Resend
+and verify delivery before relying on recovery. Public registration and file
+uploads are disabled. Browser tokens still use browser storage.
+
+## M1 capture contract
+
+Use /docs for request schemas. Bearer authentication is required. Create an
+account with POST /v2/accounts. Create a routine using POST /v2/routine-items,
+an item UUID, ISO weekdays 1 through 7 and expected_revision 0. Submit the same
+item with the latest revision and a later effective date to change or retire it.
+No historical schedule backfill is inferred. GET /v2/routines?date=YYYY-MM-DD
+returns eligible items. PUT /v2/routine-occurrences/{item_id}/{day} takes an
+explicit state and expected_revision. Undo sets unrecorded. A stale write
+returns 409 with current state. Retry the same operation UUID and payload after
+timeouts. Use a new operation for a deliberate correction.
+
+POST /v2/transactions takes a stable record UUID, account UUID, integer
+amount_kobo, category and offset-aware occurred_at. NGN expenses only.
+Range reads and reports accept start_date and end_date up to 366 inclusive days.
+The capture export contains v2 records only. Legacy expense, transaction and
+habit tables remain separate pending reconciliation. Do not log a purchase in
+both systems. The current web dashboard still reads legacy endpoints.
+
+## Before rollout
+
+M0 and M1 remain in progress. Confirm the actual provider, backup retention,
+HTTPS endpoint, owner, device versions and session preferences. Plasma 6.8.4
+was installed locally. Android SDK and device testing remain outstanding.
+No Android or Plasma client, durable outbox or cross-device trial is included.
+
+Before any production change, take an encrypted provider snapshot and restore
+it to a separate database. Verify revision history, row counts, IDs, dates,
+currencies, account links and amounts before and after the rehearsal. Review
+ambiguous floats and missing historical schedules with the owner. Test login,
+export and recovery. Obtain approval before rollout. Keep writes paused during
+cutover until checks pass. On failure switch back to the old code and untouched
+snapshot. Preserve and reconcile any later writes before restoring service.
+The foundation downgrade intentionally refuses to drop records.

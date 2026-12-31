@@ -36,7 +36,7 @@ else:
 
 engine = create_async_engine(
     DATABASE_URL, 
-    echo=True,
+    echo=False, hide_parameters=True,
     connect_args={"check_same_thread": False} if "sqlite" in DATABASE_URL else {}
 )
 
