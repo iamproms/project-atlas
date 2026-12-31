@@ -17,7 +17,7 @@ import JournalPage from './pages/JournalPage';
 import HabitsPage from './pages/HabitsPage';
 import ProfilePage from './pages/ProfilePage';
 import VisionBoardPage from './pages/VisionBoardPage';
-import AIAssistant from './components/AIAssistant';
+import Capture from './pages/Capture';
 import { ThemeProvider } from './context/ThemeContext';
 import { TimerProvider } from './context/TimerContext';
 
@@ -88,7 +88,7 @@ function App() {
             <AuthProvider>
               <TimerProvider>
                 <CommandPalette />
-                <AIAssistant />
+
                 <Routes>
                   <Route path="/login" element={<LoginPage />} />
                   <Route path="/forgot-password" element={<ForgotPasswordPage />} />
@@ -166,14 +166,18 @@ function App() {
                     }
                   />
                   <Route
-                    path="/"
+                    path="/legacy"
                     element={
                       <ProtectedRoute>
                         <Dashboard />
                       </ProtectedRoute>
                     }
                   />
-                  {/* Catch all */}
+                  {['/', '/routines', '/finance', '/review'].map(path =>
+                    <Route key={path} path={path} element={
+                      <ProtectedRoute><Capture key={path} path={path} /></ProtectedRoute>
+                    } />
+                  )}
                   <Route path="*" element={<Navigate to="/" />} />
                 </Routes>
               </TimerProvider>

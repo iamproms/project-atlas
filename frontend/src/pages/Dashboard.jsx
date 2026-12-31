@@ -165,6 +165,14 @@ function DashboardContent() {
 
     return (
         <div className="w-full max-w-[1920px] mx-auto px-6 md:px-12 py-8 md:py-12">
+            <nav aria-label="Earlier records" className="mb-8">
+                <h2 className="font-semibold">Earlier records</h2>
+                <p className="text-sm my-2">This dashboard uses the previous data set. Changes here stay separate from Atlas 2.0.</p>
+                <div className="flex flex-wrap gap-4 underline underline-offset-4">
+                    {['habits', 'expenses', 'journal', 'tasks', 'learning', 'fitness', 'projects'].map(path =>
+                        <Link key={path} className="capitalize" to={'/' + path}>{path}</Link>)}
+                </div>
+            </nav>
             {/* Header Area */}
             <div className="mb-8">
                 <div className="group flex items-center gap-4 mb-2">

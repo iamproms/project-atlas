@@ -1,5 +1,5 @@
 import React from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import {
@@ -13,9 +13,6 @@ import {
     Menu,
     CreditCard,
     ListTodo,
-    BookOpen,
-    Dumbbell,
-    PenTool,
     Sun,
     Moon,
     Sparkles,
@@ -26,18 +23,15 @@ export default function Layout({ children }) {
     const { user, logout } = useAuth();
     const { theme, toggleTheme } = useTheme();
     const location = useLocation();
-    const navigate = useNavigate();
 
     const navItems = [
         { label: 'Today', icon: Calendar, path: '/' },
-        { label: 'Habits', icon: Activity, path: '/habits' },
-        { label: 'Journal', icon: PenTool, path: '/journal' },
-        { label: 'Tasks', icon: ListTodo, path: '/tasks' },
+        { label: 'Routines', icon: ListTodo, path: '/routines' },
+        { label: 'Finance', icon: CreditCard, path: '/finance' },
+        { label: 'Review', icon: Activity, path: '/review' },
         { label: 'Vision', icon: Sparkles, path: '/vision' },
-        { label: 'Learning', icon: BookOpen, path: '/learning' },
-        { label: 'Fitness', icon: Dumbbell, path: '/fitness' },
-        { label: 'Projects', icon: Layers, path: '/projects' },
-        { label: 'Expenses', icon: CreditCard, path: '/expenses' },
+        { label: 'Settings', icon: UserIcon, path: '/profile' },
+        { label: 'Earlier records', icon: Layers, path: '/legacy' },
     ];
 
     const [isSidebarOpen, setIsSidebarOpen] = React.useState(true);
@@ -52,7 +46,8 @@ export default function Layout({ children }) {
             >
                 {/* Toggle Button / Header */}
                 <div className={`p-4 flex items-center ${isSidebarOpen ? 'justify-end' : 'justify-center'} border-b border-border-subtle/50 mb-2`}>
-                    <button
+                    {isSidebarOpen && <Link to="/" className="mr-auto text-xl font-semibold tracking-tight">Atlas</Link>}
+                    <button aria-label="Toggle sidebar"
                         onClick={() => setIsSidebarOpen(!isSidebarOpen)}
                         className="p-2 rounded-lg hover:bg-hover text-text-secondary hover:text-text-primary transition-colors"
                     >
@@ -70,7 +65,7 @@ export default function Layout({ children }) {
                         <Search size={18} className="group-hover:text-primary transition-colors" />
                         {isSidebarOpen && (
                             <>
-                                <span className="text-sm font-medium">Search...</span>
+                                <span className="text-sm font-medium">Search archive</span>
                                 <span className="ml-auto text-[10px] px-1.5 py-0.5 rounded border border-border-subtle bg-background/50 font-mono text-text-secondary">
                                     Ctrl K
                                 </span>
@@ -82,13 +77,13 @@ export default function Layout({ children }) {
                 {/* Profile Link */}
                 <div className={`px-2 mb-4 ${!isSidebarOpen && 'flex justify-center'}`}>
                     <Link to="/profile" className={`flex items-center gap-3 hover:bg-hover rounded-xl transition-all overflow-hidden ${isSidebarOpen ? 'p-3' : 'p-2 justify-center'}`}>
-                        <div className="min-w-[2rem] h-8 bg-gradient-to-br from-primary to-accent rounded-lg shadow-lg flex items-center justify-center text-xs font-bold text-background uppercase flex-shrink-0">
+                        <div className="min-w-[2rem] h-8 bg-text-primary rounded-lg shadow-lg flex items-center justify-center text-xs font-bold text-background uppercase flex-shrink-0">
                             {(user?.full_name || 'U').charAt(0)}
                         </div>
                         {isSidebarOpen && (
                             <div className="flex flex-col truncate">
                                 <span className="font-bold text-sm leading-tight text-text-primary truncate">{(user?.full_name || 'User')}</span>
-                                <span className="text-[10px] text-text-secondary uppercase tracking-wider">Free Plan</span>
+                                <span className="text-[10px] text-text-secondary uppercase tracking-wider">Personal</span>
                             </div>
                         )}
                     </Link>
@@ -104,11 +99,11 @@ export default function Layout({ children }) {
                                 to={item.path}
                                 title={!isSidebarOpen ? item.label : ''}
                                 className={`flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-all group ${isActive
-                                    ? 'bg-hover font-medium text-primary'
+                                    ? 'bg-hover font-medium text-text-primary'
                                     : 'text-text-secondary hover:bg-hover hover:text-text-primary'
                                     } ${!isSidebarOpen ? 'justify-center' : ''}`}
                             >
-                                <Icon size={20} className={`transition-colors ${isActive ? 'text-primary' : 'opacity-60 group-hover:opacity-100'}`} />
+                                <Icon size={20} className={`transition-colors ${isActive ? 'text-text-primary' : 'opacity-60 group-hover:opacity-100'}`} />
                                 {isSidebarOpen && <span className="truncate">{item.label}</span>}
                             </Link>
                         );
@@ -136,13 +131,12 @@ export default function Layout({ children }) {
             </aside>
 
             {/* Main Content */}
-            <main className="flex-1 overflow-y-auto w-full pb-20 md:pb-0">
+            <main className="flex-1 min-w-0 overflow-y-auto w-full pb-20 md:pb-0">
                 {children}
             </main>
 
             {/* Mobile Bottom Navigation */}
             <MobileNav
-                user={user}
                 toggleTheme={toggleTheme}
                 logout={logout}
                 theme={theme}
@@ -152,17 +146,12 @@ export default function Layout({ children }) {
     );
 }
 
-function MobileNav({ user, toggleTheme, logout, theme, navItems }) {
+function MobileNav({ toggleTheme, logout, theme, navItems }) {
     const location = useLocation();
     const [isMenuOpen, setIsMenuOpen] = React.useState(false);
 
     // Priorities for Bottom Bar
-    const mainNav = [
-        navItems.find(i => i.path === '/'), // Today
-        navItems.find(i => i.path === '/tasks'),
-        navItems.find(i => i.path === '/habits'),
-        navItems.find(i => i.path === '/vision'),
-    ].filter(Boolean);
+    const mainNav = navItems.slice(0, 4);
 
     // Other items for the drawer
     const drawerItems = navItems.filter(item => !mainNav.find(m => m.path === item.path));

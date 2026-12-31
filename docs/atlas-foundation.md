@@ -61,7 +61,7 @@ amount_kobo, category and offset-aware occurred_at. NGN expenses only.
 Range reads and reports accept start_date and end_date up to 366 inclusive days.
 The capture export contains v2 records only. Legacy expense, transaction and
 habit tables remain separate pending reconciliation. Do not log a purchase in
-both systems. The current web dashboard still reads legacy endpoints.
+both systems. The original dashboard at /legacy continues to read legacy endpoints.
 
 ## Before rollout
 
@@ -78,3 +78,31 @@ export and recovery. Obtain approval before rollout. Keep writes paused during
 cutover until checks pass. On failure switch back to the old code and untouched
 snapshot. Preserve and reconcile any later writes before restoring service.
 The foundation downgrade intentionally refuses to drop records.
+
+## Web capture follow-up
+
+The signed-in home now reads the v2 API. Routines supports weekday schedules,
+future changes and retirement. Today supports dated corrections. Finance
+records a purchase at the current time, even when viewing an earlier reporting
+window. Review shows totals from the start of the selected day, Monday-based
+week, month or year through the chosen date. Download records exports all v2
+dates. The original dashboard and its separate data remain at /legacy.
+
+The web client requires connectivity for writes. An unconfirmed expense can
+be retried with the same identifiers while the form is open. Reloading closes
+that form, so check history before re-entering a purchase. No durable browser
+outbox is implemented.
+
+Run the following from the repository root with backend dependencies activated
+and frontend dependencies installed.
+
+```sh
+node --test frontend/tests/capture.test.mjs
+bash frontend/tests/browser.sh
+```
+
+The optional browser check requires Node 22+, Playwright available to Node,
+Chromium or CHROME_PATH pointing to Chrome, and local ports 8013 and 5176.
+It creates a temporary SQLite database, runs the migration chain, uses a
+synthetic owner and checks the JSON download. Its temporary path is printed
+for inspection. The test stops both local servers on exit.

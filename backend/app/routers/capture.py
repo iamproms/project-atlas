@@ -284,3 +284,11 @@ async def export_capture(db: DB, user: Owner):
         result[table.name] = [{k: v for k, v in row.items() if k != "owner"}
                               for row in rows.mappings()]
     return result
+
+
+@router.get("/calendar")
+async def calendar(user: Owner):
+    now = datetime.now(ZONE)
+    midnight = datetime.combine(now.date() + timedelta(days=1), datetime.min.time(), ZONE)
+    return {"timezone": ZONE.key, "today": now.date(),
+            "rollover_ms": int((midnight.timestamp() - now.timestamp()) * 1000) + 1000}

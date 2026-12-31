@@ -1,0 +1,53 @@
+.capture {
+    --muted: color-mix(in srgb, var(--text-primary) 76%, var(--surface));
+    --line: color-mix(in srgb, var(--text-primary) 22%, var(--surface));
+    max-width: 1110px; margin: auto; padding: clamp(16px, 4vw, 52px);
+    font-size: 14px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+.capture header, .capture .entry, .capture .controls, .capture .row {
+    display: flex; align-items: center; gap: 10px; justify-content: space-between;
+}
+.capture header, .capture .controls { flex-wrap: wrap; }
+.capture h1 { font-size: 26px; font-weight: 600; letter-spacing: -.03em; }
+.capture h2 { font-size: 17px; font-weight: 600; }
+.capture h3 { font-weight: 600; margin-top: 24px; text-transform: capitalize; }
+.capture p { margin: 8px 0 18px; color: var(--muted); }
+.capture small { display: block; color: var(--muted); font-size: 13px; }
+.capture section { background: var(--surface); border-radius: 12px; padding: clamp(16px, 2vw, 26px); margin-bottom: 18px; }
+.capture section > :last-child { margin-bottom: 0; }
+.capture .columns { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr); gap: 18px; align-items: start; }
+.capture .finance { grid-template-columns: minmax(300px, 1fr) minmax(0, 1.6fr); }
+.capture .figure { font-size: 25px; margin-top: 16px; letter-spacing: -.03em; }
+.capture .entry, .capture details { border-top: 1px solid var(--border-subtle); padding: 8px 0; min-height: 52px; }
+.capture .entry > :last-child { flex-shrink: 0; }
+.capture .category { flex: 1; }
+.capture .category div { height: 4px; margin-top: 4px; background: var(--color-primary); border-radius: 2px; }
+.capture .track { display: flex; gap: 4px; }
+.capture .track span { flex: 1; height: 6px; background: var(--line); border-radius: 2px; }
+.capture .track .completed { background: var(--color-primary); }
+.capture .track .missed { background: var(--muted); }
+.capture button, .capture a { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; min-height: 36px; cursor: pointer; }
+.capture a, .capture button:not(.primary,.tick) { text-decoration: underline; text-underline-offset: 4px; text-decoration-color: var(--line); }
+.capture a:hover, .capture button:hover { opacity: .75; }
+.capture button:disabled { opacity: .55; cursor: default; }
+.capture .tick { text-align: left; flex: 1; gap: 10px; }
+.capture .tick span { display: grid; place-items: center; width: 20px; height: 20px; border: 1px solid var(--muted); border-radius: 5px; flex-shrink: 0; }
+.capture .tick[aria-pressed=true] span { background: var(--color-primary); color: #101010; border-color: transparent; }
+.capture .primary { background: var(--text-primary); color: var(--surface); border-radius: 7px; min-height: 42px; padding: 0 16px; justify-content: center; }
+.capture form { display: grid; gap: 14px; margin-top: 18px; }
+.capture label { display: grid; gap: 5px; min-width: 0; }
+.capture input:not([type=checkbox]), .capture select {
+    min-width: 0; border: 1px solid var(--line); border-radius: 7px; padding: 8px; min-height: 40px; background: var(--surface);
+}
+.capture form input:not([type=checkbox]), .capture form select { width: 100%; }
+.capture .pair { display: grid; gap: 10px; grid-template-columns: 1.3fr 1fr; }
+.capture .weekdays { display: flex; justify-content: space-between; margin-top: 6px; font-size: 12px; }
+.capture .weekdays label { justify-items: center; cursor: pointer; }
+.capture input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--color-primary); }
+.capture .row { justify-content: start; }
+.capture summary { cursor: pointer; padding: 8px 0; }
+@media(max-width: 1020px) {
+    .capture .columns { display: block; }
+    .capture button, .capture a, .capture input:not([type=checkbox]), .capture select { min-height: 44px; }
+    .capture .entry { font-size: 14px; }
+}
