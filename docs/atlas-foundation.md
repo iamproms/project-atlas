@@ -68,7 +68,27 @@ both systems. The original dashboard at /legacy continues to read legacy endpoin
 M0 and M1 remain in progress. Confirm the actual provider, backup retention,
 HTTPS endpoint, owner, device versions and session preferences. Plasma 6.8.4
 was installed locally. Android SDK and device testing remain outstanding.
-No Android or Plasma client, durable outbox or cross-device trial is included.
+The [Plasma preview](../desktop/kde/README.md) now includes a native widget
+and durable SQLite outbox. Android and the owner cross-device trial remain open.
+The Plasma preview ran ahead of Android because this workstation has Plasma
+6.8.4 and no detected Android SDK or Gradle installation.
+
+## M3 desktop preview
+
+The widget uses Plasma's session D-Bus QML module to call a per-user Python
+service. The UI receives local results after SQLite commit. Only the worker
+contacts FastAPI. Operation IDs persist until acknowledgment. Transactions
+merge by record ID and conflicting occurrence edits require a user decision.
+Secret Service holds credentials separately from the owner-bound cache.
+
+Five local tests cover queue persistence, pending changes during a refresh,
+conflict decisions, input validation and owner binding. A separate round trip
+against a migrated temporary API database tested token refresh, restart,
+a lost purchase response and a conflicting edit. The wallet was mocked.
+The packaged widget installed in a private offscreen Plasma profile and the
+QML controls completed a routine and recorded an expense. Qt emitted expected
+headless platform warnings. Live Wayland, keyring unlock, systemd login startup,
+panel sizing, keyboard interaction and capture latency remain unverified.
 
 Before any production change, take an encrypted provider snapshot and restore
 it to a separate database. Verify revision history, row counts, IDs, dates,

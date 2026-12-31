@@ -1,0 +1,13 @@
+{
+  "KPackageStructure": "Plasma/Applet",
+  "KPlugin": {
+    "Id": "org.atlas.capture",
+    "Name": "Atlas",
+    "Description": "Today's routines and quick expenses",
+    "Icon": "view-calendar-tasks",
+    "Category": "Utilities",
+    "Version": "0.1.0",
+    "Authors": [{"Name": "Atlas"}]
+  },
+  "X-Plasma-API-Minimum-Version": "6.0"
+}

@@ -1,0 +1,16 @@
+[Unit]
+Description=Atlas offline capture companion
+PartOf=graphical-session.target
+After=dbus.socket
+
+[Service]
+Type=dbus
+BusName=org.atlas.Capture
+ExecStart=/usr/bin/python3 %h/.local/lib/atlas-capture/atlas.py
+Restart=on-failure
+RestartSec=15
+UMask=0077
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=graphical-session.target
