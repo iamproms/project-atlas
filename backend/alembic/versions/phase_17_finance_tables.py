@@ -76,13 +76,11 @@ def upgrade() -> None:
     )
 
     # Update Budgets table (Add period and update constraint)
-    op.add_column('budgets', sa.Column('period', sa.String(length=20), server_default='MONTHLY', nullable=False))
-    # Drop old constraint and add new one
-    try:
-        op.drop_constraint('uq_user_category_budget', 'budgets', type_='unique')
-    except:
-        pass
-    op.create_unique_constraint('uq_user_category_budget_period', 'budgets', ['user_id', 'category', 'period'])
+    with op.batch_alter_table("budgets") as batch:
+        batch.add_column(sa.Column("period", sa.String(20), server_default="MONTHLY", nullable=False))
+        batch.drop_constraint("uq_user_category_budget", type_="unique")
+        batch.create_unique_constraint("uq_user_category_budget_period", ["user_id", "category", "period"])
+
 
 def downgrade() -> None:
     op.drop_table('recurring_transactions')

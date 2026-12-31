@@ -115,6 +115,7 @@ class DailyNote(Base):
     )
 
 class Expense(Base):
+    currency: Mapped[str] = mapped_column(String(3), default="NGN")
     __tablename__ = "expenses"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -128,6 +129,8 @@ class Expense(Base):
     owner: Mapped["User"] = relationship(back_populates="expenses")
 
 class Transaction(Base):
+    account_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("accounts.id"))
+    to_account_id: Mapped[Optional[uuid.UUID]] = mapped_column(ForeignKey("accounts.id"))
     __tablename__ = "transactions"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -145,6 +148,7 @@ class Transaction(Base):
     owner: Mapped["User"] = relationship(back_populates="transactions")
 
 class RecurringTransaction(Base):
+    account_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("accounts.id"))
     __tablename__ = "recurring_transactions"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -283,3 +287,21 @@ class VisionItem(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
     owner: Mapped["User"] = relationship(back_populates="vision_items")
+
+
+from .foundation_schema import define
+
+sessions, receipts, schedules, occurrences, accounts, ledger = define(Base.metadata)
+
+
+class LegacyAccount(Base):
+    __tablename__ = "accounts"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), index=True)
+    name: Mapped[str] = mapped_column(String(100))
+    type: Mapped[str] = mapped_column(String(50))
+    balance: Mapped[float] = mapped_column(Float, default=0)
+    currency: Mapped[str] = mapped_column(String(3), default="NGN")
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
