@@ -62,6 +62,23 @@ class Capture(unittest.TestCase):
             self.assertEqual([r["schedule"]["item_id"] for r in result["items"]], [b,a,c])
         self.assertEqual(result["items"][0]["schedule"]["name"], "Later edit")
 
+        path = f"/v2/routine-occurrences/{b}/{self.day}"
+        self.assertEqual(self.client.put(path, headers=self.headers, json=dict(
+            operation_id=uid(), state="completed", expected_revision=0)).status_code, 200)
+        move = dict(operation_id=uid(), item_id=b, revision=1, source="morning",
+                    destination="anytime", expected=[c], index=1)
+        post("routine-move", move)
+        post("routine-move", move)
+        post("routine-move", dict(move, operation_id=uid()), 409)
+        def today(day):
+            return self.client.get(f"/v2/routines?date={day}", headers=self.headers).json()["items"]
+        self.assertEqual([r["schedule"]["item_id"] for r in today(self.day)], [a,c,b])
+        self.assertEqual(today(self.day)[2]["state"], "completed")
+        post("routine-move", dict(move, operation_id=uid(), source="anytime",
+                                  destination="evening", expected=[], index=0))
+        self.assertEqual(today(self.day)[1]["schedule"]["section"], "evening")
+        self.assertEqual(today(tomorrow)[1]["schedule"]["section"], "morning")
+
     def test_desktop_connection(self):
         from hashlib import sha256
         from base64 import urlsafe_b64encode

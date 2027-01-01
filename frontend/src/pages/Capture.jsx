@@ -109,41 +109,68 @@ function Routines({ today }) {
             operation_id: uuid(), section: group[from].section, expected, positions,
         } });
     }
+    function endDrag() { setDrag(null); setTarget(null); }
+    function drop(event, section, group, index) {
+        event.preventDefault();
+        endDrag();
+        if (!drag || action.isPending || section === 'retired') return;
+        if (drag.section === section) {
+            move(group, group.findIndex(i => i.item_id === drag.item_id), Math.min(index, group.length - 1));
+            return;
+        }
+        action.mutate({ path: 'routine-move', data: {
+            operation_id: uuid(), item_id: drag.item_id, revision: drag.revision,
+            source: drag.section, destination: section, expected: group.map(i => i.item_id), index,
+        } }, { onSuccess: () => { if (edit?.item_id === drag.item_id) close(); } });
+    }
     return <div className="columns"><section><h2>Routine order</h2>
-        <p>Drag or use the arrows within each section. Changes apply from today onward.</p>
+        <p>Drag routines within or between sections. Use the arrows to reorder. Changes apply from today onward.</p>
         <WriteError action={action} />
         <Read query={query}>{items => items.length ? [...sections, 'retired'].map(section => {
             const group = items.filter(i => (i.retired ? 'retired' : i.section) === section);
-            if (!group.length) return null;
-            const movable = section !== 'retired' && group.length > 1;
-            return <div key={section}><h3>{section}</h3>
+            const movable = section !== 'retired';
+            if (!group.length && !movable) return null;
+            const append = {
+                onDragOver: event => {
+                    if (!drag || !movable) return;
+                    event.preventDefault();
+                    setTarget({ section });
+                },
+                onDrop: event => drop(event, section, group, group.length),
+            };
+            return <div key={section} className="routine-group">
+                <h3 {...append} className={target?.section === section ? 'drop-active' : ''}>{section}</h3>
+                {!group.length && <div {...append} className={'drop-zone' + (target?.section === section ? ' drop-active' : '')}>
+                    Drop a routine here
+                </div>}
                 {group.map((item, index) => {
-                    const from = group.findIndex(i => i.item_id === drag);
+                    const from = group.findIndex(i => i.item_id === drag?.item_id);
+                    function below(event) {
+                        if (from >= 0) return from < index;
+                        const rect = event.currentTarget.getBoundingClientRect();
+                        return event.clientY > rect.top + rect.height / 2;
+                    }
                     return <div key={item.item_id} draggable={movable && !action.isPending}
-                        className={'entry schedule' + (target === item.item_id ? (from < index ? ' below' : ' above') : '')}
+                        className={'entry schedule' + (target?.id === item.item_id ? (target.below ? ' below' : ' above') : '')}
                         onDragStart={e => {
                             e.dataTransfer.setData('text/plain', item.item_id);
                             e.dataTransfer.effectAllowed = 'move';
-                            setDrag(item.item_id);
+                            setDrag(item);
                         }}
                         onDragOver={e => {
-                            if (from < 0) return;
+                            if (!drag || !movable) return;
                             e.preventDefault();
-                            setTarget(from === index ? null : item.item_id);
+                            setTarget(from === index ? null : { id: item.item_id, below: below(e) });
                         }}
-                        onDragEnd={() => { setDrag(null); setTarget(null); }}
-                        onDrop={e => {
-                            e.preventDefault();
-                            move(group, from, index);
-                            setDrag(null); setTarget(null);
-                        }}>
+                        onDragEnd={endDrag}
+                        onDrop={e => drop(e, section, group, index + (from < 0 && below(e) ? 1 : 0))}>
                         {movable && <GripVertical size={16} aria-hidden />}
                         <div>{item.name}<small>{item.due && item.due + ' · '}
                             {item.weekdays.length === 7 ? 'Every day' : item.weekdays.slice().sort().map(n => weekdays[n-1]).join(' ')}
                             {item.effective > today && ' · Starts ' + pretty(item.effective)}</small>
                             {item.latest.revision !== item.revision && <small>Change scheduled for {pretty(item.latest.effective)}</small>}
                         </div>
-                        {movable && <>{[[-1, ChevronUp], [1, ChevronDown]].map(([step, Icon]) =>
+                        {movable && group.length > 1 && <>{[[-1, ChevronUp], [1, ChevronDown]].map(([step, Icon]) =>
                             <button key={step} disabled={!group[index+step] || action.isPending}
                                 aria-label={'Move ' + item.name + (step < 0 ? ' up' : ' down')}
                                 onClick={() => move(group, index, index+step)}><Icon size={18} /></button>)}</>}

@@ -327,3 +327,12 @@ routine_orders = sa.Table("routine_orders", Base.metadata,
     sa.Column("section", sa.String(16), primary_key=True),
     sa.Column("effective", sa.Date, primary_key=True),
     sa.Column("positions", sa.JSON, nullable=False))
+
+routine_moves = sa.Table("routine_moves", Base.metadata,
+    sa.Column("owner", sa.Uuid, primary_key=True),
+    sa.Column("item_id", sa.Uuid, primary_key=True),
+    sa.Column("revision", sa.Integer, primary_key=True),
+    sa.Column("effective", sa.Date, primary_key=True),
+    sa.Column("section", sa.String(16), nullable=False),
+    sa.ForeignKeyConstraint(["owner", "item_id", "revision"],
+        ["routine_schedules.owner", "routine_schedules.item_id", "routine_schedules.revision"]))

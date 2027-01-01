@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
 from ..database import get_db
-from ..models import User, receipts, schedules, routine_orders, occurrences, accounts, ledger, transfers, changes
+from ..models import User, receipts, schedules, routine_orders, routine_moves, occurrences, accounts, ledger, transfers, changes
 
 router = APIRouter(prefix="/v2", tags=["capture"])
 DB = Annotated[AsyncSession, Depends(get_db)]
@@ -34,6 +34,15 @@ class Reorder(Mutation):
     section: Section
     expected: list[UUID] = Field(min_length=1)
     positions: list[UUID] = Field(min_length=1)
+
+
+class Move(Mutation):
+    item_id: UUID
+    revision: int = Field(ge=1, strict=True)
+    source: Section
+    destination: Section
+    expected: list[UUID]
+    index: int = Field(ge=0, strict=True)
 
 
 class Schedule(Mutation):
@@ -101,7 +110,16 @@ async def rules(db, owner, day=None):
     if day is not None:
         query = query.where(schedules.c.effective <= day)
     rows = await db.execute(query.order_by(schedules.c.revision))
-    return {row.item_id: row.rule for row in rows}
+    result = {row.item_id: row.rule for row in rows}
+    # A later schedule revision supersedes the move, even if planned in advance.
+    moves = await db.execute(select(routine_moves).where(
+        routine_moves.c.owner == owner, routine_moves.c.effective <= (day or datetime.now(ZONE).date())
+    ).order_by(routine_moves.c.effective))
+    for move in moves:
+        rule = result.get(move.item_id)
+        if rule and rule["revision"] == move.revision:
+            result[move.item_id] = dict(rule, section=move.section)
+    return result
 
 
 async def ordered_rules(db, owner, day, include_future=False):
@@ -131,6 +149,40 @@ async def items(db: DB, user: Owner, layout: bool = False):
     return list((await rules(db, user.id)).values())
 
 
+async def save_order(db, owner, section, day, positions):
+    key = dict(owner=owner, section=section, effective=day)
+    await db.execute(routine_orders.delete().filter_by(**key))
+    await db.execute(routine_orders.insert().values(**key, positions=positions))
+
+
+@router.post("/routine-move")
+async def move_routine(body: Move, db: DB, user: Owner):
+    owner = user.id
+
+    async def apply():
+        await lock_owner(db, owner)
+        day = datetime.now(ZONE).date()
+        rows = await ordered_rules(db, owner, day, include_future=True)
+        active = [r for r in rows if not r["retired"]]
+        item = next((r for r in active if r["item_id"] == str(body.item_id)), None)
+        positions = [r["item_id"] for r in active if r["section"] == body.destination]
+        if body.source == body.destination or body.index > len(body.expected):
+            raise HTTPException(422, "Choose a different section and a valid position.")
+        if (not item or item["section"] != body.source or item["revision"] != body.revision
+                or positions != list(map(str, body.expected))):
+            raise HTTPException(409, "Routine schedule changed. Refresh and try again.")
+        key = dict(owner=owner, item_id=body.item_id, revision=body.revision, effective=day)
+        await db.execute(routine_moves.delete().filter_by(**key))
+        await db.execute(routine_moves.insert().values(**key, section=body.destination))
+        positions.insert(body.index, item["item_id"])
+        await save_order(db, owner, body.destination, day, positions)
+        await save_order(db, owner, body.source, day, [
+            r["item_id"] for r in active if r["section"] == body.source and r != item])
+        return {"section": body.destination, "positions": positions}
+
+    return await mutate(db, owner, body, "routine-move", apply)
+
+
 @router.post("/routine-order")
 async def reorder(body: Reorder, db: DB, user: Owner):
     owner = user.id
@@ -145,9 +197,7 @@ async def reorder(body: Reorder, db: DB, user: Owner):
             raise HTTPException(409, "Routine order changed. Refresh and try again.")
         if sorted(current) != sorted(positions):
             raise HTTPException(422, "Move routines within the same section.")
-        key = dict(owner=owner, section=body.section, effective=day)
-        await db.execute(routine_orders.delete().filter_by(**key))
-        await db.execute(routine_orders.insert().values(**key, positions=positions))
+        await save_order(db, owner, body.section, day, positions)
         return {"positions": positions}
 
     return await mutate(db, owner, body, "routine-order", apply)
@@ -375,7 +425,7 @@ async def export_capture(db: DB, user: Owner):
     """Export v2 capture data only. Session and operation data stay private."""
     result = dict(format="atlas-capture-v2", timezone=ZONE.key,
                   exported_at=datetime.now(timezone.utc))
-    for table in (schedules, routine_orders, occurrences, accounts, ledger, transfers, changes):
+    for table in (schedules, routine_orders, routine_moves, occurrences, accounts, ledger, transfers, changes):
         rows = await db.execute(select(table).where(table.c.owner == user.id))
         result[table.name] = [{k: v for k, v in row.items() if k != "owner"}
                               for row in rows.mappings()]

@@ -98,6 +98,14 @@ if (process.env.VITE_API_URL !== "http://127.0.0.1:8013" || process.env.OWNER_EM
  await p.getByLabel('Section',{exact:true}).selectOption('anytime');
  await button('Save schedule');
  await p.getByText('Read book').waitFor();
+ const group=name=>p.locator('.routine-group').filter({has:p.getByRole('heading',{name:name.toLowerCase(),exact:true})});
+ const walk=group('Morning').getByText('Morning walk');
+ await walk.dragTo(group('Evening').locator('.drop-zone'));
+ await group('Evening').getByText('Morning walk').waitFor();
+ await group('Evening').getByText('Morning walk').dragTo(group('Anytime').locator('.schedule'),{targetPosition:{x:30,y:5}});
+ await group('Anytime').locator('.schedule').first().filter({hasText:'Morning walk'}).waitFor();
+ await p.reload();
+ await group('Anytime').getByText('Morning walk').waitFor();
  await link('Today');
  await p.getByText('anytime',{exact:true}).waitFor();
  await p.getByText('1 of 3 completed').waitFor();
