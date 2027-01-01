@@ -39,14 +39,29 @@ main()
                             for name in ("users", "habits", "habit_logs", "expenses")]
                 before = snapshot()
                 upgrade("update_projects_todos")
+                upgrade("device_link")
+                account, entry, receipt = [uuid4().hex for _ in range(3)]
+                db.execute("INSERT INTO payment_accounts VALUES (?, ?, 'Cash')", (owner, account))
+                db.execute("INSERT INTO ledger_entries VALUES (?, ?, ?, 200001, 'NGN', 'expense', 'Food', 'Lunch', "
+                           "'2026-03-01T12:00:00Z','2026-03-01',1)", (owner, entry, account))
+                db.execute("INSERT INTO mutation_receipts VALUES (?, ?, '{}', '{}')", (owner, receipt))
+                db.execute("INSERT INTO device_sessions(owner,id,nonce) VALUES (?, ?, ?)", (owner, uuid4().hex, uuid4().hex))
+                db.commit()
+                preserved = {name: db.execute(f"SELECT * FROM {name}").fetchall() for name in
+                             ("ledger_entries", "payment_accounts", "device_sessions", "mutation_receipts")}
                 upgrade("head")
+                for name, original in preserved.items():
+                    rows = db.execute(f"SELECT * FROM {name}").fetchall()
+                    self.assertEqual([row[:len(original[0])] for row in rows], original)
+                self.assertEqual(db.execute("SELECT opening_kobo, classification FROM payment_accounts").fetchone(),
+                                 (None, "spending"))
                 self.assertEqual(snapshot(), before)
                 from app.models import Base
                 for table in Base.metadata.sorted_tables:
                     columns = {row[1] for row in db.execute(f"PRAGMA table_info({table.name})")}
                     self.assertEqual(columns, set(table.columns.keys()), table.name)
                 self.assertEqual(db.execute("SELECT amount, period FROM budgets").fetchone(), (100, "MONTHLY"))
-                self.assertEqual(db.execute("SELECT count(*) FROM ledger_entries").fetchone(), (0,))
+                self.assertEqual(db.execute("SELECT count(*) FROM ledger_entries").fetchone(), (1,))
                 self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(), [])
             db.close()
 
