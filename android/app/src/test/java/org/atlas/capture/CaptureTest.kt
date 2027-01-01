@@ -22,6 +22,17 @@ internal class Memory : Records {
 }
 
 class CaptureTest {
+    @Test fun ledgerSpendsOnlyFees() {
+        store.put("income_categories", """["Gift"]""")
+        store.put("accounts", """[{"id":"a","name":"Kuda"},{"id":"b","name":"OPay"}]""")
+        store.purchase("7000", "", "Gift", "a", "income")
+        store.purchase("3000", "", "", "a", "transfer", "b", "10.01")
+        store.merge(day, routines(), JSONObject())
+        assertEquals("₦10.01", store.today().spending)
+        assertEquals("b", store.today().destination)
+        assertFalse(JSONObject(memory.queue().last().body).has("category"))
+        assertThrows(IllegalArgumentException::class.java) { store.purchase("1", "", "", "a", "transfer", "a") }
+    }
     private val memory = Memory()
     private val store = Store(memory) { it() }
     private val day = store.day()

@@ -1,3 +1,4 @@
+import { useAuth } from '../context/AuthContext';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowDownLeft, ArrowUpRight, ArrowLeftRight, Plus } from 'lucide-react';
@@ -76,11 +77,23 @@ function Reconcile({ account, close }) {
 
 function QuickEntry({ accounts, categories, income, entry, close }) {
     const action = useWrite();
+    const { user } = useAuth();
+    const key = type => 'atlas:quick:' + user.id + ':' + type;
+    function preferences(type) {
+        let choice;
+        try { choice = JSON.parse(sessionStorage.getItem(key(type))); } catch { /* Storage may be disabled. */ }
+        const options = type === 'income' ? income : categories;
+        return {
+            source: accounts.find(a => a.id === choice?.source)?.id,
+            category: options.includes(choice?.category) ? choice.category : type === 'income' ? income[0] : 'Food',
+            destination: choice?.destination,
+        };
+    }
     const [kind, setKind] = useState(entry?.type || 'expense');
-    const [source, setSource] = useState(entry?.account_id || accounts[0]?.id);
+    const [source, setSource] = useState(() => entry?.account_id || preferences(kind).source || accounts[0]?.id);
     const [amount, setAmount] = useState(decimal(entry?.amount_kobo));
     const [fee, setFee] = useState(decimal(entry?.fee_kobo));
-    const [selected, setSelected] = useState(entry?.category || 'Food');
+    const [selected, setSelected] = useState(() => entry?.category || preferences(kind).category);
     const [custom, setCustom] = useState('');
     const [memo, setMemo] = useState(entry?.description || '');
     const options = kind === 'expense' ? categories : income;
@@ -90,8 +103,11 @@ function QuickEntry({ accounts, categories, income, entry, close }) {
     const destinations = accounts.filter(a => a.id !== source);
     const canSave = !!toKobo(amount) && accounts.some(a => a.id === source) &&
         (transfer ? destinations.length && (!fee || allowZero(fee) != null) : !!category);
-    function saved() {
+    function saved(data) {
         if (entry) return close();
+        try {
+            sessionStorage.setItem(key(kind), JSON.stringify({ source, category: data.category, destination: data.destination_id }));
+        } catch { /* The transaction is already saved. */ }
         setAmount(''); setMemo(''); setFee('');
         if (!transfer) { setSelected(category); setCustom(''); }
     }
@@ -107,7 +123,7 @@ function QuickEntry({ accounts, categories, income, entry, close }) {
         action.mutate(entry ? { path: 'finance/correct', data: {
             id: entry.id, expected_revision: entry.revision, operation_id: uuid(), replacement: data,
             reason: form.get('reason'),
-        } } : { path: 'finance/transactions', data }, { onSuccess: saved });
+        } } : { path: 'finance/transactions', data }, { onSuccess: () => saved(data) });
     }
     return <section><h2>{entry ? 'Correct transaction' : 'Quick entry'}</h2>
         <form onSubmit={submit}>
@@ -115,7 +131,9 @@ function QuickEntry({ accounts, categories, income, entry, close }) {
                 <div className="kinds">{Object.entries(kinds).map(([type, Icon]) =>
                     <button type="button" key={type} aria-pressed={kind === type} onClick={() => {
                         if (kind === type) return;
-                        setKind(type); setSelected(type === 'income' ? income[0] : 'Food'); setCustom('');
+                        const choice = preferences(type);
+                        setKind(type); setSelected(choice.category); setCustom('');
+                        if (!entry && choice.source) setSource(choice.source);
                     }}><Icon size={15} />{type}</button>)}</div>
                 <label>Amount (₦)<input inputMode="decimal" required placeholder="0.00" value={amount}
                     onChange={e => setAmount(e.target.value)} /></label>
@@ -125,7 +143,7 @@ function QuickEntry({ accounts, categories, income, entry, close }) {
                         {accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
                     </select></label>
                 {transfer ? <>
-                    {destinations.length ? <label>To<select name="destination" required defaultValue={entry?.destination_id}>
+                    {destinations.length ? <label>To<select name="destination" required key={source} defaultValue={entry?.destination_id || preferences(kind).destination}>
                         {destinations.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
                     </select></label> : <small>Add another account to transfer funds.</small>}
                     <label>Transfer fee (₦, optional)<input inputMode="decimal" value={fee} placeholder="0.00" onChange={e => setFee(e.target.value)} /></label>
@@ -144,7 +162,7 @@ function QuickEntry({ accounts, categories, income, entry, close }) {
             </fieldset>
             <button className="primary" disabled={locked(action) || !canSave}>{entry ? 'Save correction' : 'Save ' + kind}</button>
             {entry && <button type="button" onClick={close} disabled={locked(action)}>Cancel</button>}
-            <WriteError action={action} onSuccess={saved} />
+            <WriteError action={action} onSuccess={() => saved(action.variables.data)} />
             {action.isSuccess && !amount && <small role="status">Saved</small>}
         </form>
     </section>;

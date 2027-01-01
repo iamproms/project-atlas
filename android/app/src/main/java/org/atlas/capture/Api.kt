@@ -126,18 +126,18 @@ fun reconcile(store: Store, call: (String, String, String?) -> String) {
     val blocked = mutableSetOf<String>()
     for (op in store.dao.queue()) {
         if (op.error != null || op.path in blocked) {
-            blocked.add(op.path)
+            if (op.path.startsWith("routine-occurrences/")) blocked.add(op.path)
             continue
         }
         try {
-            call(if (op.path == "transactions") "POST" else "PUT", "/v2/" + op.path, op.body)
+            call(if (op.path.endsWith("transactions")) "POST" else "PUT", "/v2/" + op.path, op.body)
             store.dao.remove(op.id)
         } catch (e: ApiFailure) {
             if (e.code >= 500 || e.code in listOf(408, 429)) throw e
             val conflict = e.detail?.takeIf { e.code == 409 && op.path.startsWith("routine-occurrences/") &&
                 it.has("revision") && it.has("state") }
             store.dao.update(op.copy(error = "Save rejected (${e.code})", conflict = conflict?.toString()))
-            blocked.add(op.path)
+            if (op.path.startsWith("routine-occurrences/")) blocked.add(op.path)
         }
     }
     fun get(path: String) = call("GET", "/v2/$path", null)
@@ -147,6 +147,12 @@ fun reconcile(store: Store, call: (String, String, String?) -> String) {
         val synced = List(names.length()) { names.getString(it) }
         val pending = store.dao.queue().filter { it.path == "transactions" }.map { JSONObject(it.body).getString("category") }
         store.put("categories", JSONArray((synced + pending).distinctBy { it.lowercase() }).toString())
+    }
+    calendar.optJSONArray("income_categories")?.let { names ->
+        val synced = List(names.length()) { names.getString(it) }
+        val pending = store.dao.queue().filter { it.path == "finance/transactions" }
+            .map { JSONObject(it.body) }.filter { it.getString("type") == "income" }.map { it.getString("category") }
+        store.put("income_categories", JSONArray((synced + pending).distinctBy { it.lowercase() }).toString())
     }
     store.put("zone", calendar.getString("timezone"))
     store.put("accounts", JSONArray(get("accounts")).toString())

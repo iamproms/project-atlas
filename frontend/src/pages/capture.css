@@ -59,7 +59,7 @@
 .capture .finance summary { list-style: none; }
 .capture .finance summary:hover { color: var(--color-primary); }
 .capture .kinds { display: flex; gap: 2px; padding: 3px; background: var(--background); border-radius: 9px; }
-.capture .kinds button { flex: 1; font-size: 13px; text-transform: capitalize; gap: 3px; justify-content: center; text-decoration: none; border-radius: 7px; }
+.capture .kinds button[aria-pressed] { flex: 1; font-size: 13px; text-transform: capitalize; gap: 3px; justify-content: center; text-decoration: none; border-radius: 7px; }
 .capture .kinds button[aria-pressed=true] { background: var(--color-primary); color: #101010; }
 .capture #finance-entry { scroll-margin-top: 20px; }
 @media(max-width: 640px) {

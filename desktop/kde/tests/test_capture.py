@@ -26,6 +26,20 @@ class Capture(unittest.TestCase):
             self.store.save("accounts", [{"id": "cash", "name": "Cash"}])
         self.store.merge(self.day, [routine()], {})
 
+    def test_ledger_queue(self):
+        with self.store.db:
+            self.store.save("accounts", [{"id": "kuda"}, {"id": "opay"}])
+            self.store.save("income_categories", ["Gift"])
+        self.store.purchase("7000", "", "gift", "kuda", "income")
+        self.store.purchase("3000", "", "", "kuda", "transfer", "opay", "10")
+        with self.assertRaises(ValueError):
+            self.store.purchase("3000", "", "", "kuda", "transfer", "kuda")
+        self.store.merge(self.day, [], {})
+        self.assertEqual(self.store.view()["spending"], "₦10.00")
+        income, transfer = self.store.pending()
+        self.assertEqual(json.loads(income["body"])["category"], "Gift")
+        self.assertNotIn("category", json.loads(transfer["body"]))
+
     def test_offline_category(self):
         self.store.purchase("50", "", " Books ", "cash")
         self.store.purchase("50", "", "books", "cash")

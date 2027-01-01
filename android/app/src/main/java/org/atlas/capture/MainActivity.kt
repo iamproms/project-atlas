@@ -10,6 +10,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -73,15 +75,15 @@ open class CaptureActivity : ComponentActivity() {
                             }
                             if (login) TextButton(onClick = { login = false }) { Text("Back to cached data") }
                         } else if (this@CaptureActivity is ExpenseActivity) {
-                            QuickExpense(today, working) { amount, memo, category, account ->
-                                runAction({ app.store.purchase(amount, memo, category, account) }) { finish() }
+                            QuickExpense(today, working) { amount, memo, category, account, kind, destination, fee ->
+                                runAction({ app.store.purchase(amount, memo, category, account, kind, destination, fee) }) { finish() }
                             }
                             TextButton(onClick = { finish() }) { Text("Cancel") }
                         } else {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("Today", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
                                 Button(onClick = { startActivity(Intent(this@CaptureActivity, ExpenseActivity::class.java)) }) {
-                                    Text("+ Expense")
+                                    Text("+ Add")
                                 }
                             }
                             Text(today.day + " · " + today.sync, style = MaterialTheme.typography.bodySmall)
@@ -123,7 +125,7 @@ open class CaptureActivity : ComponentActivity() {
                                 HorizontalDivider()
                                 val body = JSONObject(op.body)
                                 val name = today.items.find { occurrence(it.id, op.day) == op.path }?.name
-                                Text(op.day + " · " + (name ?: if (op.path == "transactions")
+                                Text(op.day + " · " + (name ?: if (op.path.endsWith("transactions"))
                                     money(body.getLong("amount_kobo")) else "Routine"))
                                 fun resolve(overwrite: Boolean) = runAction({ app.store.resolve(op, overwrite) })
                                 if (op.conflict != null) {
@@ -184,42 +186,55 @@ private fun SignIn(server: String?, working: Boolean, submit: (String, String, S
 }
 
 @Composable
-private fun QuickExpense(today: Today, working: Boolean, save: (String, String, String, String) -> Unit) {
+private fun QuickExpense(today: Today, working: Boolean, save: (String, String, String, String, String, String?, String) -> Unit) {
     var amount by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
-    var selected by remember { mutableStateOf(today.category) }
-    var custom by remember { mutableStateOf("") }
+    var kind by remember { mutableStateOf("expense") }
+    val transfer = kind == "transfer"
+    val income = kind == "income"
+    val names = if (income) today.incomeCategories else today.categories
+    val last = if (income) today.incomeAccount else if (transfer) today.transferAccount else today.account
+    var fee by remember { mutableStateOf("") }
+    var selected by remember(kind) { mutableStateOf(if (income) today.incomeCategory ?: names.first() else today.category) }
+    var custom by remember(kind) { mutableStateOf("") }
     var picking by remember { mutableStateOf(false) }
     val name = selected.ifEmpty { custom.trim() }
-    val category = today.categories.find { it.equals(name, ignoreCase = true) } ?: name
-    var account by remember(today.accounts) {
-        mutableStateOf(today.accounts.find { it.id == today.account } ?: today.accounts.firstOrNull())
+    val category = names.find { it.equals(name, ignoreCase = true) } ?: name
+    var account by remember(kind, today.accounts) {
+        mutableStateOf(today.accounts.find { it.id == last } ?: today.accounts.firstOrNull())
     }
     var expanded by remember { mutableStateOf(false) }
-    Text("New expense", style = MaterialTheme.typography.headlineMedium)
+    Text("New $kind", style = MaterialTheme.typography.headlineMedium)
+    if (today.incomeCategories.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf("expense", "income", "transfer").forEach { option ->
+            FilterChip(kind == option, { kind = option }, { Text(option.replaceFirstChar { it.uppercase() }) })
+        }
+    }
+    val amountFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { amountFocus.requestFocus() }
     OutlinedTextField(amount, { amount = it }, label = { Text("Amount (₦)") }, singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-        isError = amount.isNotBlank() && kobo(amount) == null, modifier = Modifier.fillMaxWidth())
+        isError = amount.isNotBlank() && kobo(amount) == null, modifier = Modifier.fillMaxWidth().focusRequester(amountFocus))
     OutlinedTextField(description, { description = it.take(255) }, singleLine = true,
         label = { Text("Description (optional)") }, modifier = Modifier.fillMaxWidth())
-    Box {
+    if (!transfer) Box {
         OutlinedButton({ picking = true }, modifier = Modifier.fillMaxWidth()) {
             Text("Category · " + selected.ifEmpty { "New category" } + "  ▾")
         }
         DropdownMenu(expanded = picking, onDismissRequest = { picking = false }) {
             DropdownMenuItem(text = { Text("+ Add category") }, onClick = { selected = ""; picking = false })
-            today.categories.forEach { option ->
+            names.forEach { option ->
                 DropdownMenuItem(text = { Text(option) }, onClick = { selected = option; picking = false })
             }
         }
     }
-    if (selected.isEmpty()) {
+    if (!transfer && selected.isEmpty()) {
         OutlinedTextField(custom, { custom = it.take(50) }, label = { Text("New category") },
             singleLine = true, modifier = Modifier.fillMaxWidth())
     }
     Box {
         OutlinedButton({ expanded = true }, enabled = account != null) {
-            Text(account?.let { "Pay with ${it.name}  ▾" } ?: "Add an account on the web and sync")
+            Text(account?.let { (if (income) "Receive in " else if (transfer) "From " else "Pay with ") + "${it.name}  ▾" } ?: "Add an account on the web and sync")
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             today.accounts.forEach { option ->
@@ -227,7 +242,28 @@ private fun QuickExpense(today: Today, working: Boolean, save: (String, String, 
             }
         }
     }
-    Button(enabled = !working && account != null && kobo(amount) != null && category.isNotBlank(),
-        onClick = { save(amount, description, category, requireNotNull(account).id) },
-        modifier = Modifier.fillMaxWidth()) { Text("Save expense") }
+    val targets = today.accounts.filter { it.id != account?.id }
+    var destination by remember(targets) { mutableStateOf(targets.find { it.id == today.destination }) }
+    var choosing by remember { mutableStateOf(false) }
+    if (transfer) {
+        Box {
+            OutlinedButton({ choosing = true }, enabled = targets.isNotEmpty()) {
+                Text(destination?.let { "To ${it.name} ▾" } ?: if (targets.isEmpty()) "Add another account on the web" else "Choose destination ▾")
+            }
+            DropdownMenu(choosing, { choosing = false }) {
+                targets.forEach { option ->
+                    DropdownMenuItem(text = { Text(option.name) }, onClick = { destination = option; choosing = false })
+                }
+            }
+        }
+        OutlinedTextField(fee, { fee = it }, label = { Text("Transfer fee (₦, optional)") },
+            singleLine = true, isError = transferFee(fee) == null, modifier = Modifier.fillMaxWidth(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+    }
+    val value = kobo(amount)
+    val charge = if (transfer) transferFee(fee) else 0L
+    Button(enabled = !working && account != null && value != null && charge != null &&
+        value <= 9007199254740991L - charge && (if (transfer) destination != null else category.isNotBlank()),
+        onClick = { save(amount, description, category, requireNotNull(account).id, kind, destination?.id, fee) },
+        modifier = Modifier.fillMaxWidth()) { Text("Save $kind") }
 }

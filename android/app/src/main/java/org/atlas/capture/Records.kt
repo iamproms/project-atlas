@@ -10,6 +10,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 fun uuid() = UUID.randomUUID().toString()
+fun transferFee(input: String): Long? =
+    if (input.isBlank() || Regex("0+([.]0{1,2})?").matches(input.trim())) 0L else kobo(input)
+
 fun kobo(input: String): Long? {
     val value = input.trim()
     if (!Regex("[0-9]{1,17}(\\.[0-9]{1,2})?").matches(value)) return null
@@ -57,13 +60,16 @@ data class Today(
     val day: String, val items: List<Routine>, val accounts: List<Account>, val cached: Boolean,
     val spending: String, val count: Int, val queue: List<Pending>, val status: String,
     val category: String, val account: String, val privacy: Boolean, val identity: String?,
-    val categories: List<String> = listOf("Food")
+    val categories: List<String> = listOf("Food"),
+    val incomeCategories: List<String> = emptyList(),
+    val incomeCategory: String? = null, val incomeAccount: String? = null,
+    val transferAccount: String? = null, val destination: String? = null
 ) {
     val progress get() = "${items.count { it.completed }} of ${items.size} done"
     val sync get() = syncLabel(queue, status)
     val routineSync get() = syncLabel(queue.filter { it.path.startsWith("routine-occurrences/") }, status)
     val spendingLabel: String get() {
-        val expenses = queue.filter { it.path == "transactions" }
+        val expenses = queue.filter { it.path.endsWith("transactions") }
         return if (expenses.isEmpty()) "$count " + if (count == 1) "purchase" else "purchases"
         else "${expenses.size} pending"
     }
@@ -101,6 +107,11 @@ class Store internal constructor(val dao: Records, private val transaction: (() 
             listOfNotNull(dao.read("category"))).distinctBy { it.lowercase() }
     }
 
+    fun incomeCategories(): List<String> {
+        val names = JSONArray(dao.read("income_categories") ?: "[]")
+        return List(names.length()) { names.getString(it) }
+    }
+
     fun today(): Today = atomic {
         val date = day()
         val pending = dao.queue()
@@ -121,7 +132,9 @@ class Store internal constructor(val dao: Records, private val transaction: (() 
         Today(date, items, accounts, cached != null,
             if (dao.read("synced:$date") == null) "—" else money(sum), amounts.length(),
             pending, dao.read("status") ?: "Waiting for sync", dao.read("category") ?: "Food",
-            dao.read("account").orEmpty(), dao.read("privacy") == "true", dao.read("identity"), categories())
+            dao.read("account").orEmpty(), dao.read("privacy") == "true", dao.read("identity"), categories(),
+            incomeCategories(), dao.read("income_category"), dao.read("income_account"),
+            dao.read("transfer_account"), dao.read("destination"))
     }
 
     private fun enqueue(path: String, date: String, body: JSONObject) {
@@ -143,20 +156,40 @@ class Store internal constructor(val dao: Records, private val transaction: (() 
         put("routine:$date", rows.toString())
     }
 
-    fun purchase(amount: String, description: String, category: String, account: String) = transaction {
+    fun purchase(amount: String, description: String, category: String, account: String,
+                 kind: String = "expense", destination: String? = null, fee: String = "") = transaction {
         val value = requireNotNull(kobo(amount))
-        require(category.isNotBlank() && category.length <= 50 && description.length <= 255)
-        require(JSONArray(dao.read("accounts") ?: "[]").objects().any { it.getString("id") == account })
+        val ids = JSONArray(dao.read("accounts") ?: "[]").objects().map { it.getString("id") }
+        require(account in ids && description.length <= 255)
+        require(kind == "expense" || (kind in listOf("income", "transfer") && incomeCategories().isNotEmpty()))
         val now = Instant.now()
         val date = day(now)
         val id = uuid()
-        enqueue("transactions", date, json("id" to id, "account_id" to account, "amount_kobo" to value,
-            "occurred_at" to now.toString(), "category" to category.trim(), "description" to description.trim()))
-        val expenses = JSONObject(dao.read("expenses:$date") ?: "{}")
-        put("expenses:$date", expenses.put(id, value).toString())
-        put("account", account)
-        put("categories", JSONArray((categories() + category.trim()).distinctBy { it.lowercase() }).toString())
-        put("category", category.trim())
+        val body = json("id" to id, "account_id" to account, "amount_kobo" to value,
+            "occurred_at" to now.toString(), "description" to description.trim())
+        val prefix = if (kind == "expense") "" else "${kind}_"
+        if (kind != "expense") body.put("type", kind)
+        val charge = if (kind == "transfer") requireNotNull(transferFee(fee)) else 0L
+        require(value <= 9007199254740991L - charge)
+        if (kind == "transfer") {
+            require(destination != null && destination in ids && destination != account)
+            body.put("destination_id", destination).put("fee_kobo", charge)
+            put("destination", destination)
+        } else {
+            require(category.isNotBlank() && category.length <= 50)
+            val names = if (kind == "income") incomeCategories() else categories()
+            val label = names.find { it.equals(category.trim(), true) } ?: category.trim()
+            body.put("category", label)
+            put(prefix + "categories", JSONArray((names + label).distinct()).toString())
+            put(prefix + "category", label)
+        }
+        enqueue(if (kind == "expense") "transactions" else "finance/transactions", date, body)
+        val spent = if (kind == "expense") value else charge
+        if (spent > 0) {
+            val expenses = JSONObject(dao.read("expenses:$date") ?: "{}")
+            put("expenses:$date", expenses.put(id, spent).toString())
+        }
+        put(prefix + "account", account)
     }
 
     fun merge(date: String, rows: JSONArray, amounts: JSONObject?) = transaction {
@@ -169,9 +202,10 @@ class Store internal constructor(val dao: Records, private val transaction: (() 
         }
         put("routine:$date", rows.toString())
         if (amounts != null) {
-            pending.filter { it.path == "transactions" }.forEach {
+            pending.filter { it.path.endsWith("transactions") }.forEach {
                 val body = JSONObject(it.body)
-                amounts.put(body.getString("id"), body.getLong("amount_kobo"))
+                val spent = if (it.path == "transactions") body.getLong("amount_kobo") else body.optLong("fee_kobo")
+                if (spent > 0) amounts.put(body.getString("id"), spent)
             }
             put("expenses:$date", amounts.toString())
             put("synced:$date", "true")

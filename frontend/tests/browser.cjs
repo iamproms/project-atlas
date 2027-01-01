@@ -60,6 +60,10 @@ if (process.env.VITE_API_URL !== "http://127.0.0.1:8013" || process.env.OWNER_EM
  await p.getByText('₦5,489.95').first().waitFor();
  await p.getByText('₦3,990.00').first().waitFor();
  await p.getByText('₦1,499.95').first().waitFor();
+ await button('expense');
+ assert.equal(await p.getByLabel('Payment account').locator('option:checked').innerText(),'OPay');
+ await button('income');
+ assert.equal(await p.getByLabel('Category',{exact:true}).inputValue(),'Gifts');
  for(const width of [1440,850,390]){
     await p.setViewportSize({width,height:850});
     await p.waitForTimeout(200);

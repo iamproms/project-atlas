@@ -82,26 +82,49 @@ class Store:
         names = self.read("categories", ["Food"])
         return {name.casefold(): name for name in names}
 
-    def purchase(self, amount, description, category, account):
+    def purchase(self, amount, description, category, account, kind="expense", destination=None, fee=""):
+        if kind not in ("expense", "income", "transfer") or (kind != "expense" and not self.read("income_categories")):
+            raise ValueError("Sync to enable income and transfers.")
         category, description = category.strip(), description.strip()
-        names = self.categories()
-        category = names.setdefault(category.casefold(), category)
-        if not category or len(category) > 50 or len(description) > 255:
-            raise ValueError("Check the category and description.")
+        if len(description) > 255:
+            raise ValueError("Check the description.")
         now = datetime.now(timezone.utc)
         day = now.astimezone(ZoneInfo(self.read("zone", "Africa/Lagos"))).date().isoformat()
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
-            if account not in [a["id"] for a in self.read("accounts", [])]:
+            ids = {a["id"] for a in self.read("accounts", [])}
+            if account not in ids:
                 raise ValueError("Choose a synced account.")
             data = dict(id=new_id(), account_id=account, amount_kobo=kobo(amount),
-                        occurred_at=now.isoformat(), category=category, description=description)
-            self.queue(day, "transactions", data)
+                        occurred_at=now.isoformat(), description=description)
+            prefix = "" if kind == "expense" else kind + "_"
+            if prefix:
+                data["type"] = kind
+            if kind == "transfer":
+                if destination not in ids or destination == account:
+                    raise ValueError("Choose a different destination.")
+                charge = 0 if not fee.strip() or re.fullmatch(r"0+([.]0{1,2})?", fee.strip()) else kobo(fee)
+                data.update(destination_id=destination, fee_kobo=charge)
+                self.save("transfer_defaults", [destination, account])
+            else:
+                if not category or len(category) > 50:
+                    raise ValueError("Check the category.")
+                names = {n.casefold(): n for n in self.read(prefix + "categories", ["Food"])}
+                data["category"] = names.setdefault(category.casefold(), category)
+                self.save(prefix + "defaults", [data["category"], account])
+                self.save(prefix + "categories", list(names.values()))
+            if data["amount_kobo"] + data.get("fee_kobo", 0) >= 2**53:
+                raise ValueError("Amount exceeds the supported range.")
+            self.queue(day, "finance/transactions" if prefix else "transactions", data)
             amounts = self.read("expenses:" + day, {})
-            amounts[data["id"]] = data["amount_kobo"]
+            self.project(amounts, data)
             self.save("expenses:" + day, amounts)
-            self.save("defaults", [category, account])
-            self.save("categories", list(names.values()))
+
+    @staticmethod
+    def project(amounts, data):
+        spent = data.get("fee_kobo", 0) if "type" in data else data["amount_kobo"]
+        if spent:
+            amounts[data["id"]] = spent
 
     def merge(self, day, items, amounts=None):
         # Preserve edits made while the snapshot was in flight.
@@ -116,9 +139,9 @@ class Store:
             self.save("routine:" + day, items)
             if amounts is not None:
                 for row in pending:
-                    if row["target"] == "transactions":
+                    if row["target"].endswith("transactions"):
                         data = json.loads(row["body"])
-                        amounts[data["id"]] = data["amount_kobo"]
+                        self.project(amounts, data)
                 self.save("expenses:" + day, amounts)
 
     def resolve(self, operation, overwrite):
@@ -168,6 +191,9 @@ class Store:
         return dict(day=day, items=items or [], cached=items is not None,
                     completed=sum(i["state"] == "completed" for i in items or []),
                     categories=list(self.categories().values()),
+                    incomeCategories=self.read("income_categories", []),
+                    incomeDefaults=self.read("income_defaults", ["", ""]),
+                    transferDefaults=self.read("transfer_defaults", ["", ""]),
                     accounts=self.read("accounts", []), defaults=self.read("defaults", ["Food", ""]),
                     spending=naira(sum(amounts.values())) if amounts is not None else "—",
                     count=len(amounts or {}), pending=len(pending), problems=problems)

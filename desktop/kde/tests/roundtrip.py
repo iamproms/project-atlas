@@ -62,6 +62,14 @@ with tempfile.TemporaryDirectory() as folder:
     assert store.view()["count"] == 1
     assert store.view()["completed"] == 2
     assert wallet.set_password.call_count == 2
+    destination = new_id()
+    remote.call("POST", "accounts", dict(id=destination, operation_id=new_id(), name="OPay"))
+    reconcile(store, remote.call)
+    store.purchase("7000", "", "Gift", account, "income")
+    store.purchase("3000", "", "", account, "transfer", destination, "10")
+    reconcile(store, remote.call)
+    assert store.view()["pending"] == 0
+    assert store.view()["spending"] == "₦1,510.05"
     store.change(store.day(), items[0], "unrecorded", 1)
     remote.call("PUT", f"routine-occurrences/{items[0]}/{store.day()}",
                 dict(operation_id=new_id(), expected_revision=1, state="missed"))

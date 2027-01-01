@@ -88,7 +88,7 @@ PlasmoidItem {
                     Controls.Label {
                         font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.38
                         font.weight: Font.DemiBold
-                        text: root.expense ? "New expense" : "Today"
+                        text: root.expense ? "New transaction" : "Today"
                     }
                     Controls.Label {
                         visible: !root.expense
@@ -106,7 +106,7 @@ PlasmoidItem {
                 }
                 Controls.Button {
                     icon.name: root.expense ? "dialog-cancel" : "list-add"
-                    text: root.expense ? "Cancel" : "Expense"
+                    text: root.expense ? "Cancel" : "Add"
                     enabled: !root.waiting && !root.privateMode
                     onClicked: { root.expense = !root.expense; root.warning = "" }
                 }
@@ -238,7 +238,23 @@ PlasmoidItem {
                         Layout.fillWidth: true
                         sourceComponent: ColumnLayout {
                             spacing: 8
-                            Controls.Label { text: "Amount in naira"; Layout.topMargin: 8 }
+                            id: form
+                            readonly property string kind: ["expense", "income", "transfer"][typePicker.currentIndex] || "expense"
+                            readonly property bool transfer: kind === "transfer"
+                            readonly property var preferred: (transfer ? root.view.transferDefaults :
+                                kind === "income" ? root.view.incomeDefaults : root.view.defaults) || ["", ""]
+                            Controls.ComboBox {
+                                id: typePicker
+                                Layout.fillWidth: true
+                                visible: !!root.view.incomeCategories?.length
+                                model: ["Expense", "Income", "Transfer"]
+                                onActivated: {
+                                    category.selected = form.preferred[0] || category.model[0]
+                                    customCategory.text = ""
+                                    account.chosen = form.preferred[1]
+                                }
+                            }
+                            Controls.Label { text: "Amount in naira" }
                             Controls.TextField {
                                 id: amount
                                 font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.4
@@ -253,13 +269,14 @@ PlasmoidItem {
                                 maximumLength: 255
                                 placeholderText: "Description (optional)"
                             }
-                            Controls.Label { text: "Category" }
+                            Controls.Label { visible: !form.transfer; text: "Category" }
                             Controls.ComboBox {
                                 id: category
+                                visible: !form.transfer
                                 Layout.fillWidth: true
                                 property string selected: root.view.defaults[0]
                                 readonly property string value: selected || customCategory.text.trim()
-                                model: (root.view.categories || ["Food"]).concat(["+ Add category"])
+                                model: (form.kind === "income" ? root.view.incomeCategories : (root.view.categories || ["Food"])).concat(["+ Add category"])
                                 currentIndex: selected ? Math.max(0, model.indexOf(selected)) : count - 1
                                 onActivated: index => {
                                     selected = index === count - 1 ? "" : model[index]
@@ -268,19 +285,41 @@ PlasmoidItem {
                             }
                             Controls.TextField {
                                 id: customCategory
-                                visible: !category.selected
+                                visible: !form.transfer && !category.selected
                                 Layout.fillWidth: true
                                 maximumLength: 50
                                 placeholderText: "New category"
                             }
-                            Controls.Label { text: "Payment account" }
+                            Controls.Label { text: form.transfer ? "From" : form.kind === "income" ? "Receive in" : "Pay with" }
                             Controls.ComboBox {
                                 id: account
                                 Layout.fillWidth: true
                                 textRole: "name"
                                 valueRole: "id"
                                 model: root.view.accounts
-                                Component.onCompleted: currentIndex = Math.max(0, indexOfValue(root.view.defaults[1]))
+                                property string chosen: form.preferred[1]
+                                currentIndex: Math.max(0, model.findIndex(a => a.id === chosen))
+                                onActivated: chosen = currentValue
+                            }
+                            Controls.Label { visible: form.transfer; text: "To" }
+                            Controls.ComboBox {
+                                id: destination
+                                visible: form.transfer
+                                Layout.fillWidth: true
+                                textRole: "name"
+                                valueRole: "id"
+                                property string chosen: root.view.transferDefaults?.[0] || ""
+                                model: root.view.accounts.filter(a => a.id !== account.currentValue)
+                                currentIndex: model.findIndex(a => a.id === chosen)
+                                displayText: currentIndex >= 0 ? currentText : count ? "Choose destination" : "Add another account in Finance"
+                                onActivated: chosen = currentValue
+                            }
+                            Controls.TextField {
+                                id: fee
+                                visible: form.transfer
+                                Layout.fillWidth: true
+                                maximumLength: 20
+                                placeholderText: "Transfer fee (₦, optional)"
                             }
                             Controls.Label {
                                 visible: !account.count
@@ -292,9 +331,10 @@ PlasmoidItem {
                                 Layout.fillWidth: true
                                 Layout.topMargin: 6
                                 highlighted: true
-                                text: "Save expense"
-                                enabled: !root.waiting && !!account.currentValue && !!amount.text && !!category.value
+                                text: "Save " + form.kind
+                                enabled: !root.waiting && !!account.currentValue && !!amount.text && (form.transfer ? !!destination.currentValue : !!category.value)
                                 onClicked: root.send({command:"expense", amount:amount.text, category:category.value,
+                                    kind:form.kind, destination:destination.currentValue, fee:fee.text,
                                     description:description.text, account:account.currentValue})
                             }
                         }

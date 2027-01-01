@@ -85,10 +85,11 @@ def reconcile(store, call):
     for row in store.pending():
         target = row["target"]
         if row["error"] or target in blocked:
-            blocked.add(target)
+            if target.startswith("routine-occurrences/"):
+                blocked.add(target)
             continue
         try:
-            call("POST" if target == "transactions" else "PUT", target, json.loads(row["body"]))
+            call("POST" if target.endswith("transactions") else "PUT", target, json.loads(row["body"]))
         except requests.HTTPError as exc:
             code = exc.response.status_code
             if code >= 500 or code in (408, 429):
@@ -98,7 +99,8 @@ def reconcile(store, call):
                 detail = exc.response.json().get("detail")
                 if isinstance(detail, dict) and "revision" in detail and "state" in detail:
                     conflict = json.dumps(detail)
-            blocked.add(target)
+            if target.startswith("routine-occurrences/"):
+                blocked.add(target)
             with store.db:
                 store.db.execute("UPDATE outbox SET error=?, conflict=? WHERE operation=?",
                                  ("Conflict" if conflict else f"Save rejected ({code})", conflict, row["operation"]))
@@ -111,13 +113,15 @@ def reconcile(store, call):
     with store.db:
         store.save("zone", calendar["timezone"])
         store.save("accounts", accounts)
-        if "categories" in calendar:
-            names = {name.casefold(): name for name in calendar["categories"]}
-            for row in store.pending():
-                if row["target"] == "transactions":
-                    name = json.loads(row["body"])["category"]
-                    names.setdefault(name.casefold(), name)
-            store.save("categories", list(names.values()))
+        for key, path in (("categories", "transactions"), ("income_categories", "finance/transactions")):
+            if key in calendar:
+                names = {name.casefold(): name for name in calendar[key]}
+                for row in store.pending():
+                    if row["target"] == path:
+                        name = json.loads(row["body"]).get("category")
+                        if name:
+                            names.setdefault(name.casefold(), name)
+                store.save(key, list(names.values()))
     day = calendar["today"]
     amounts = {}
     offset = 0

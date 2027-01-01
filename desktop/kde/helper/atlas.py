@@ -101,7 +101,8 @@ class Companion(dbus.service.Object):
             elif command == "change":
                 self.store.change(data["day"], data["id"], data["state"], data["revision"])
             elif command == "expense":
-                self.store.purchase(data["amount"], data["description"], data["category"], data["account"])
+                self.store.purchase(data["amount"], data["description"], data["category"], data["account"],
+                                    data.get("kind", "expense"), data.get("destination"), data.get("fee", ""))
             elif command in ("server", "device"):
                 self.store.resolve(data["operation"], command == "device")
             elif command == "retry":

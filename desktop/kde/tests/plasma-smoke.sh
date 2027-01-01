@@ -21,7 +21,7 @@ source = source.replace("Controls.CheckBox {", """Controls.CheckBox {
                                 console.warn("ATLAS_CHECKBOX")
                                 if (!checked && modelData.revision === 0) Qt.callLater(() => click())
                             }""")
-source = source.replace('text: "Save expense"', '''text: "Save expense"
+source = source.replace('text: "Save " + form.kind', '''text: "Save " + form.kind
                             Component.onCompleted: Qt.callLater(() => {
                                 amount.text = "1500.05"
                                 category.selected = ""
