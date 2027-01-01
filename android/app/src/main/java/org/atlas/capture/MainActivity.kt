@@ -146,7 +146,7 @@ open class CaptureActivity : ComponentActivity() {
                             Text("Add Atlas routines and Atlas spending from your home screen’s widget picker.",
                                 style = MaterialTheme.typography.bodyMedium)
                             Row {
-                                TextButton({ app.sync() }) { Text("Sync now") }
+                                TextButton({ app.sync(immediate = true) }) { Text("Sync now") }
                                 TextButton({ login = true }) { Text("Sign in again") }
                                 TextButton(enabled = !working && today.queue.isEmpty(), onClick = {
                                     runAction({ app.network.withLock { app.api.logout() } })

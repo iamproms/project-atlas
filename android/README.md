@@ -31,14 +31,17 @@ project-local SDK and JDK. Run `source .tools/env` from android to use them.
    forwards the phone's loopback port 8097 to the laptop, and opens Atlas.
    With several Android devices connected, set ANDROID_SERIAL first.
 4. Leave the debug API address at `http://127.0.0.1:8097` and use the existing
-   web preview login. Leave Wi-Fi or mobile data enabled so WorkManager sees a
-   network. The API connection itself runs through the USB tunnel.
+   web preview login. Debug builds can sync through the USB tunnel even when Android
+   has no validated network. Release builds require a network connection.
 5. Once Today has synced, long-press a blank home-screen area, choose Widgets,
    find Atlas, then add **Atlas routines** and **Atlas spending**. Resize the
    routine widget and tap its title to open Today. Tap **+** on spending to log
    an expense. Use the web app for schedule changes, account setup and reports.
 
-After reconnecting USB, run `adb reverse tcp:8097 tcp:8097` again. A remote API
+After reconnecting USB, run `adb reverse tcp:8097 tcp:8097` again and select
+**Sync now** in Today to retry immediately. A pending routine is saved on the
+phone until the API acknowledges it. The spending widget counts only pending
+purchases. Resize it to one row for compact entry where supported. A remote API
 requires HTTPS. Cleartext is allowed on 127.0.0.1 only in debug builds.
 Do not use a production password in the preview. An old preview database
 may be unavailable if the laptop's temporary preview is stopped or removed.

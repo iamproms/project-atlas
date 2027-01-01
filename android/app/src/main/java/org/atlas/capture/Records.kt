@@ -59,7 +59,24 @@ data class Today(
     val category: String, val account: String, val privacy: Boolean, val identity: String?
 ) {
     val progress get() = "${items.count { it.completed }} of ${items.size} done"
-    val sync get() = if (queue.isEmpty()) status else "${queue.size} pending · $status"
+    val sync get() = syncLabel(queue, status)
+    val routineSync get() = syncLabel(queue.filter { it.path.startsWith("routine-occurrences/") }, status)
+    val spendingLabel: String get() {
+        val expenses = queue.filter { it.path == "transactions" }
+        return if (expenses.isEmpty()) "$count " + if (count == 1) "purchase" else "purchases"
+        else "${expenses.size} pending"
+    }
+}
+
+private fun syncLabel(pending: List<Pending>, status: String): String {
+    if (pending.isEmpty()) return if (status == "Check pending changes") "Synced" else status
+    val reason = when {
+        pending.any { it.conflict != null } -> "Review conflict"
+        pending.any { it.error != null } -> "Review in Atlas"
+        status == "Up to date" || status == "Check pending changes" -> "Saved locally"
+        else -> status
+    }
+    return "${pending.size} pending · $reason"
 }
 
 fun occurrence(id: String, day: String) = "routine-occurrences/$id/$day"

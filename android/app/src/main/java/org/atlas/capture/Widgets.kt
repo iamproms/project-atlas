@@ -113,7 +113,7 @@ class RoutineWidget : GlanceAppWidget() {
                     Label("Today · ${today.progress}", 15, ink,
                         GlanceModifier.fillMaxWidth().clickable(actionStartActivity<MainActivity>()))
                     if (!compact || today.queue.isNotEmpty()) Label(
-                        if (compact) today.sync else "${today.day} · ${today.sync}", 11, muted,
+                        if (compact) today.routineSync else "${today.day} · ${today.routineSync}", 11, muted,
                         GlanceModifier.clickable(actionStartActivity<MainActivity>()))
                     if (rows.isEmpty()) Label(if (today.cached) "No routines due" else "Sync to load routines",
                         13, muted, GlanceModifier.clickable(actionStartActivity<MainActivity>()))
@@ -131,7 +131,7 @@ class RoutineWidget : GlanceAppWidget() {
                                         )))) {
                                     Label(if (task.completed) "☑ " else "☐ ", 20, if (task.completed) blue else muted)
                                     Label(task.name, 14, if (task.completed) muted else ink, GlanceModifier.defaultWeight())
-                                    Label(if (task.pending) "…" else if (task.state == "missed") "Missed"
+                                    Label(if (task.pending) "Pending" else if (task.state == "missed") "Missed"
                                           else if (compact) "" else task.due, 12, muted)
                                 }
                             }
@@ -144,6 +144,7 @@ class RoutineWidget : GlanceAppWidget() {
 }
 
 class MoneyWidget : GlanceAppWidget() {
+    override val sizeMode = SizeMode.Exact
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val initial = snapshot(context)
         provideContent {
@@ -152,9 +153,10 @@ class MoneyWidget : GlanceAppWidget() {
                 if (today == null) OpenAtlas()
                 else Row(verticalAlignment = Alignment.CenterVertically, modifier = GlanceModifier.fillMaxSize()) {
                     Column(modifier = GlanceModifier.defaultWeight().clickable(actionStartActivity<MainActivity>())) {
-                        Label("Spent today", 12, muted)
-                        Label(if (today.privacy) "Hidden" else today.spending, 18)
-                        Label(if (today.queue.isEmpty()) "${today.count} purchases" else "${today.queue.size} pending", 11, muted)
+                        val compact = LocalSize.current.height < 92.dp
+                        if (!compact) Label("Spent today", 12, muted)
+                        Label(if (today.privacy) "Hidden" else today.spending, if (compact) 15 else 20)
+                        if (!compact || LocalSize.current.height >= 68.dp) Label(today.spendingLabel, 11, muted)
                     }
                     Label("+", 26, blue, GlanceModifier.clickable(actionStartActivity<ExpenseActivity>())
                         .padding(horizontal = 14.dp, vertical = 8.dp))

@@ -15,19 +15,23 @@ class Atlas : Application() {
     val store by lazy { Store(Room.databaseBuilder(this, LocalDb::class.java, "capture.db").build()) }
     val api by lazy { Api(store, Vault(this)) }
     val network = Mutex()
-    private val connected = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+    // USB reverse forwarding reaches loopback without a validated internet connection.
+    private fun constraints() = if (BuildConfig.DEBUG) Constraints.NONE
+        else Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
     override fun onCreate() {
         super.onCreate()
         val periodic = PeriodicWorkRequestBuilder<SyncWorker>(30, TimeUnit.MINUTES)
-            .setConstraints(connected).build()
-        WorkManager.getInstance(this).enqueueUniquePeriodicWork("reconcile", ExistingPeriodicWorkPolicy.KEEP, periodic)
+            .setConstraints(constraints()).build()
+        WorkManager.getInstance(this).enqueueUniquePeriodicWork("reconcile", ExistingPeriodicWorkPolicy.UPDATE, periodic)
     }
 
-    fun sync() {
-        val work = OneTimeWorkRequestBuilder<SyncWorker>().setConstraints(connected)
+    fun sync(immediate: Boolean = false) {
+        val work = OneTimeWorkRequestBuilder<SyncWorker>().setConstraints(constraints())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.SECONDS).build()
-        WorkManager.getInstance(this).enqueueUniqueWork("upload", ExistingWorkPolicy.APPEND_OR_REPLACE, work)
+        val name = if (immediate) "manual-sync" else "capture-upload"
+        val policy = if (immediate) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.APPEND_OR_REPLACE
+        WorkManager.getInstance(this).enqueueUniqueWork(name, policy, work)
     }
 
     suspend fun refresh() {
@@ -51,8 +55,14 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             } catch (_: LoginRequired) {
                 store.put("status", "Sign in again")
                 Result.success()
-            } catch (_: IOException) {
-                store.put("status", "Waiting to retry")
+            } catch (e: IOException) {
+                val reason = when {
+                    e is ApiFailure -> "Server ${e.code} · retrying"
+                    BuildConfig.DEBUG && store.dao.read("identity")?.contains("://127.0.0.1:") == true ->
+                        "Check USB · retrying"
+                    else -> "Waiting to retry"
+                }
+                store.put("status", reason)
                 Result.retry()
             } catch (e: CancellationException) {
                 throw e

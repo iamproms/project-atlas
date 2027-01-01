@@ -34,6 +34,17 @@ class CaptureTest {
         store.merge(day, routines(), JSONObject())
     }
 
+    @Test fun widgetStatusSeparatesRoutinesAndSpending() {
+        store.put("status", "Up to date")
+        store.change(day, "walk", 0, "completed")
+        assertEquals("1 pending · Saved locally", store.today().routineSync)
+        assertEquals("0 purchases", store.today().spendingLabel)
+        store.purchase("200", "", "Food", "cash")
+        assertEquals("1 pending", store.today().spendingLabel)
+        assertEquals("1 pending · Saved locally", store.today().routineSync)
+        assertEquals("2 pending · Saved locally", store.today().sync)
+    }
+
     @Test fun exactMoney() {
         assertEquals(150005L, kobo("1500.05"))
         assertEquals(29L, kobo("0.29"))
