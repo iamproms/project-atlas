@@ -1,0 +1,216 @@
+package org.atlas.capture
+
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.withLock
+import org.json.JSONObject
+
+class MainActivity : CaptureActivity()
+class ExpenseActivity : CaptureActivity()
+
+open class CaptureActivity : ComponentActivity() {
+    private val app get() = application as Atlas
+    override fun onResume() {
+        super.onResume()
+        app.sync()
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme(
+                primary = Color(0xFF61CCF5), surface = Color(0xFF202428), background = Color(0xFF202428)
+            ) else lightColorScheme(primary = Color(0xFF006689))) {
+                Surface(Modifier.fillMaxSize()) {
+                    Column(Modifier.safeDrawingPadding().imePadding().verticalScroll(rememberScrollState())
+                        .padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        val flow = remember { app.store.dao.changes().map { withContext(Dispatchers.IO) { app.store.today() } } }
+                        val data by flow.collectAsState(initial = null)
+                        val today = data
+                        val scope = rememberCoroutineScope()
+                        var working by remember { mutableStateOf(false) }
+                        var error by remember { mutableStateOf("") }
+                        var login by remember { mutableStateOf(false) }
+                        fun runAction(block: suspend () -> Unit, after: () -> Unit = {}) {
+                            if (working) return
+                            working = true
+                            error = ""
+                            scope.launch {
+                                try {
+                                    withContext(Dispatchers.IO) { block() }
+                                    app.sync()
+                                    app.refresh()
+                                    after()
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (_: LoginRequired) {
+                                    error = "Check your email and password."
+                                } catch (_: Exception) {
+                                    error = "Could not complete this action. Check the server, account and connection."
+                                } finally { working = false }
+                            }
+                        }
+                        if (today == null) CircularProgressIndicator()
+                        else if (today.identity == null || today.status == "Signed out" || login) {
+                            SignIn(today.identity?.substringBeforeLast('#'), working) { url, email, password ->
+                                runAction({ app.network.withLock { app.api.login(url, email, password) } }) { login = false }
+                            }
+                            if (login) TextButton(onClick = { login = false }) { Text("Back to cached data") }
+                        } else if (this@CaptureActivity is ExpenseActivity) {
+                            QuickExpense(today, working) { amount, memo, category, account ->
+                                runAction({ app.store.purchase(amount, memo, category, account) }) { finish() }
+                            }
+                            TextButton(onClick = { finish() }) { Text("Cancel") }
+                        } else {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Today", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
+                                Button(onClick = { startActivity(Intent(this@CaptureActivity, ExpenseActivity::class.java)) }) {
+                                    Text("+ Expense")
+                                }
+                            }
+                            Text(today.day + " · " + today.sync, style = MaterialTheme.typography.bodySmall)
+                            Row {
+                                Text(today.progress, Modifier.weight(1f))
+                                Text(today.spending + " spent", fontWeight = FontWeight.SemiBold)
+                            }
+                            if (today.items.isNotEmpty()) LinearProgressIndicator(
+                                progress = { today.items.count { it.completed }.toFloat() / today.items.size },
+                                modifier = Modifier.fillMaxWidth())
+                            if (today.items.isEmpty()) Text(if (!today.cached) "Sync to load today's schedule."
+                                else "Nothing scheduled. Add routines in Atlas on the web.")
+                            today.items.groupBy { it.section }.forEach { (section, items) ->
+                                Text(section.replaceFirstChar { it.uppercase() }, fontWeight = FontWeight.SemiBold)
+                                for (task in items) {
+                                    fun change(state: String) = runAction({
+                                        app.store.change(today.day, task.id, task.revision, state)
+                                    })
+                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                        Row(Modifier.weight(1f).clickable(enabled = !working) {
+                                            change(if (task.completed) "unrecorded" else "completed")
+                                        }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Checkbox(task.completed, onCheckedChange = null)
+                                            Spacer(Modifier.width(12.dp))
+                                            Column {
+                                                Text(task.name)
+                                                val label = listOf(task.due, if (task.pending) "Pending" else "")
+                                                    .filter { it.isNotEmpty() }.joinToString(" · ")
+                                                if (label.isNotEmpty()) Text(label, style = MaterialTheme.typography.bodySmall)
+                                            }
+                                        }
+                                        if (!task.completed) TextButton(enabled = !working, onClick = {
+                                            change(if (task.state == "missed") "unrecorded" else "missed")
+                                        }) { Text(if (task.state == "missed") "Missed · Undo" else "Mark missed") }
+                                    }
+                                }
+                            }
+                            for (op in today.queue.filter { it.error != null }) {
+                                HorizontalDivider()
+                                val body = JSONObject(op.body)
+                                val name = today.items.find { occurrence(it.id, op.day) == op.path }?.name
+                                Text(op.day + " · " + (name ?: if (op.path == "transactions")
+                                    money(body.getLong("amount_kobo")) else "Routine"))
+                                fun resolve(overwrite: Boolean) = runAction({ app.store.resolve(op, overwrite) })
+                                if (op.conflict != null) {
+                                    val server = JSONObject(op.conflict).getString("state")
+                                    val latest = JSONObject(today.queue.last { it.path == op.path }.body).getString("state")
+                                    Text("Server $server · Device $latest")
+                                    Row {
+                                        TextButton({ resolve(false) }) { Text("Keep server") }
+                                        TextButton({ resolve(true) }) { Text("Use device") }
+                                    }
+                                } else TextButton({ resolve(false) }) { Text("${op.error} · Retry") }
+                            }
+                            HorizontalDivider()
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Hide widget details", Modifier.weight(1f))
+                                Switch(checked = today.privacy, onCheckedChange = { hide ->
+                                    runAction({ app.store.put("privacy", hide.toString()) })
+                                })
+                            }
+                            Text("Add Atlas routines and Atlas spending from your home screen’s widget picker.",
+                                style = MaterialTheme.typography.bodyMedium)
+                            Row {
+                                TextButton({ app.sync() }) { Text("Sync now") }
+                                TextButton({ login = true }) { Text("Sign in again") }
+                                TextButton(enabled = !working && today.queue.isEmpty(), onClick = {
+                                    runAction({ app.network.withLock { app.api.logout() } })
+                                }) { Text("Sign out") }
+                            }
+                            if (today.queue.isNotEmpty()) Text("Sync pending changes before signing out or uninstalling.")
+                        }
+                        if (working) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SignIn(server: String?, working: Boolean, submit: (String, String, String) -> Unit) {
+    var base by remember { mutableStateOf(server ?: if (BuildConfig.DEBUG) "http://127.0.0.1:8097" else "https://") }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    Text("Atlas", style = MaterialTheme.typography.headlineLarge)
+    Text("Connect your device", style = MaterialTheme.typography.titleMedium)
+    OutlinedTextField(base, { base = it }, label = { Text("API address") }, singleLine = true,
+        readOnly = server != null, modifier = Modifier.fillMaxWidth())
+    if (BuildConfig.DEBUG && base.startsWith("http://127.0.0.1"))
+        Text("Local preview requires USB port forwarding from your laptop.")
+    OutlinedTextField(email, { email = it }, label = { Text("Email or username") },
+        singleLine = true, modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(password, { password = it }, label = { Text("Password") },
+        singleLine = true, visualTransformation = PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth())
+    Button(enabled = !working && email.isNotBlank() && password.isNotEmpty(),
+        onClick = { submit(base, email, password) }, modifier = Modifier.fillMaxWidth()) { Text("Sign in") }
+}
+
+@Composable
+private fun QuickExpense(today: Today, working: Boolean, save: (String, String, String, String) -> Unit) {
+    var amount by remember { mutableStateOf("") }
+    var description by remember { mutableStateOf("") }
+    var category by remember { mutableStateOf(today.category) }
+    var account by remember(today.accounts) {
+        mutableStateOf(today.accounts.find { it.id == today.account } ?: today.accounts.firstOrNull())
+    }
+    var expanded by remember { mutableStateOf(false) }
+    Text("New expense", style = MaterialTheme.typography.headlineMedium)
+    OutlinedTextField(amount, { amount = it }, label = { Text("Amount (₦)") }, singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        isError = amount.isNotBlank() && kobo(amount) == null, modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(description, { description = it.take(255) }, singleLine = true,
+        label = { Text("Description (optional)") }, modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(category, { category = it.take(50) }, label = { Text("Category") },
+        singleLine = true, modifier = Modifier.fillMaxWidth())
+    Box {
+        OutlinedButton({ expanded = true }, enabled = account != null) {
+            Text(account?.let { "Pay with ${it.name}  ▾" } ?: "Add an account on the web and sync")
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            today.accounts.forEach { option ->
+                DropdownMenuItem(text = { Text(option.name) }, onClick = { account = option; expanded = false })
+            }
+        }
+    }
+    Button(enabled = !working && account != null && kobo(amount) != null && category.isNotBlank(),
+        onClick = { save(amount, description, category, requireNotNull(account).id) },
+        modifier = Modifier.fillMaxWidth()) { Text("Save expense") }
+}

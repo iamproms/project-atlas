@@ -1,0 +1,24 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <application android:name=".Atlas" android:allowBackup="false"
+        android:label="Atlas" android:icon="@drawable/atlas"
+        android:networkSecurityConfig="@xml/network_security"
+        android:theme="@android:style/Theme.Material.NoActionBar">
+        <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+        <activity android:name=".ExpenseActivity" android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+        <receiver android:name=".RoutineReceiver" android:exported="false" android:label="Atlas routines">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/routines"/>
+        </receiver>
+        <receiver android:name=".MoneyReceiver" android:exported="false" android:label="Atlas spending">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/spending"/>
+        </receiver>
+    </application>
+</manifest>

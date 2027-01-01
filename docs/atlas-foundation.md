@@ -67,11 +67,24 @@ both systems. The original dashboard at /legacy continues to read legacy endpoin
 
 M0 and M1 remain in progress. Confirm the actual provider, backup retention,
 HTTPS endpoint, owner, device versions and session preferences. Plasma 6.8.4
-was installed locally. Android SDK and device testing remain outstanding.
+was installed locally. Samsung device testing remains outstanding.
 The [Plasma preview](../desktop/kde/README.md) now includes a native widget
-and durable SQLite outbox. Android and the owner cross-device trial remain open.
+and durable SQLite outbox. The owner cross-device trial remains open.
 The Plasma preview ran ahead of Android because this workstation has Plasma
-6.8.4 and no detected Android SDK or Gradle installation.
+6.8.4 and initially had no Android SDK or Gradle installation.
+
+## M2 Android preview
+
+The [Android project](../android/README.md) targets Android 15 with a minimum
+of Android 9. The debug build has Glance routine and spending widgets, Compose
+Today and quick entry, a Room cache and outbox, Android Keystore token storage,
+and WorkManager retry. Each local write and its pending operation commit in one
+Room transaction. The API remains authoritative for conflicts. Debug builds
+allow the local preview via USB port forwarding. Release traffic requires HTTPS.
+
+Use web setup for schedules and accounts, and web Review for reports and export.
+Native widgets, Samsung launcher sizing, offline restart, wallet and keystore
+behaviour and real device timing need verification on the owner's hardware.
 
 ## M3 desktop preview
 
