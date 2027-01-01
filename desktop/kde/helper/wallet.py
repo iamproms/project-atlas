@@ -16,6 +16,8 @@ class Wallet:
 
     def _open(self):
         bus = dbus.SessionBus(private=True)
+        # Closing this short-lived connection must not terminate the GLib companion.
+        bus.set_exit_on_disconnect(False)
         try:
             proxy = bus.get_object("org.kde.kwalletd6", "/modules/kwalletd6")
             wallet = dbus.Interface(proxy, "org.kde.KWallet")

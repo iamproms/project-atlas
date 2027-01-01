@@ -25,6 +25,16 @@ class WalletTests(unittest.TestCase):
         self.assertIsNone(self.wallet.get_password("Atlas Plasma", "test"))
         old.assert_called_once()
 
+    @patch("wallet.dbus.Interface")
+    @patch("wallet.dbus.SessionBus")
+    def test_private_wallet_disconnect_keeps_companion_alive(self, session, interface):
+        interface.return_value.open.return_value = 1
+        interface.return_value.hasEntry.return_value = False
+        self.store.read.return_value = "kwallet6"
+        Wallet(self.store).get_password("Atlas Plasma", "test")
+        session.return_value.set_exit_on_disconnect.assert_called_once_with(False)
+        session.return_value.close.assert_called_once()
+
     def test_failed_write_does_not_mark_migrated(self):
         self.native.writePassword.return_value = -1
         with self.assertRaises(WalletUnavailable):
