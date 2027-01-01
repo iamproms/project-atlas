@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 
 from . import models, schemas, auth, database
-from .routers import capture, devices
+from .routers import capture, devices, finance
 from .routers import habits, projects, daily_notes, expenses, search, budgets, todos, learning, workouts, user_data, ai, resources, vision
 from datetime import timedelta, datetime, timezone
 
@@ -63,6 +63,7 @@ async def register(user_in: schemas.UserCreate, setup_key: str = Header(""), db:
 
 app.include_router(capture.router)
 app.include_router(devices.router)
+app.include_router(finance.router)
 app.include_router(habits.router)
 app.include_router(projects.router)
 app.include_router(daily_notes.router)

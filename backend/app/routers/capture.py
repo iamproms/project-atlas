@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
 from ..database import get_db
-from ..models import User, receipts, schedules, occurrences, accounts, ledger
+from ..models import User, receipts, schedules, occurrences, accounts, ledger, transfers, changes
 
 router = APIRouter(prefix="/v2", tags=["capture"])
 DB = Annotated[AsyncSession, Depends(get_db)]
@@ -179,7 +179,7 @@ async def record(item_id: UUID, day: date, body: Change, db: DB, user: Owner):
 @router.get("/accounts")
 async def list_accounts(db: DB, user: Owner):
     return (await db.execute(select(accounts.c.id, accounts.c.name)
-                             .where(accounts.c.owner == user.id))).mappings().all()
+                             .where(accounts.c.owner == user.id, accounts.c.archived.is_(False)))).mappings().all()
 
 
 @router.post("/accounts")
@@ -200,6 +200,17 @@ DEFAULT_CATEGORIES = (
 )
 
 
+INCOME = ("Salary", "Freelance", "Gifts", "Business", "Interest", "Other")
+
+
+async def income_categories(db, owner):
+    names = {name.casefold(): name for name in INCOME}
+    for name in await db.scalars(select(ledger.c.category).where(
+            ledger.c.owner == owner, ledger.c.type == "income").distinct().order_by(ledger.c.category)):
+        names.setdefault(name.casefold(), name)
+    return names
+
+
 async def expense_categories(db, owner):
     names = {name.casefold(): name for name in DEFAULT_CATEGORIES}
     used = await db.scalars(select(ledger.c.category).where(
@@ -210,13 +221,28 @@ async def expense_categories(db, owner):
     return names
 
 
+async def lock_owner(db, owner):
+    # Serialize account setup with postings, including uploads from old clients.
+    await db.scalar(select(User.id).where(User.id == owner).with_for_update())
+
+
+async def check_account(db, owner, key, day):
+    account = (await db.execute(select(accounts).filter_by(owner=owner, id=key))).first()
+    if not account:
+        raise HTTPException(404, "Unknown payment account")
+    if account.archived:
+        raise HTTPException(409, "Restore the archived account and retry")
+    if account.opening_day and day < account.opening_day:
+        raise HTTPException(409, "Transaction predates account opening")
+
+
 @router.post("/transactions")
 async def purchase(body: Expense, db: DB, user: Owner):
     owner = user.id
 
     async def apply():
-        if not await db.scalar(select(accounts.c.id).filter_by(owner=owner, id=body.account_id)):
-            raise HTTPException(404, "Unknown payment account")
+        await lock_owner(db, owner)
+        await check_account(db, owner, body.account_id, body.occurred_at.astimezone(ZONE).date())
         values = body.model_dump(exclude={"operation_id"})
         names = await expense_categories(db, owner)
         values["category"] = names.get(body.category.casefold(), body.category)
@@ -240,9 +266,9 @@ async def history(start_date: date, end_date: date, db: DB, user: Owner,
     if not 0 <= (end_date - start_date).days <= 365:
         raise HTTPException(422, "Choose up to 366 days")
     rows = await db.execute(select(ledger).where(
-        ledger.c.owner == user.id, ledger.c.day.between(start_date, end_date)
+        ledger.c.owner == user.id, ledger.c.reversed_by.is_(None), ledger.c.type == "expense", ledger.c.day.between(start_date, end_date)
     ).order_by(ledger.c.occurred_at.desc(), ledger.c.id).limit(limit).offset(offset))
-    return [{k: v for k, v in row.items() if k != "owner"} for row in rows.mappings()]
+    return [{k: v for k, v in row.items() if k not in ("owner", "reversed_by")} for row in rows.mappings()]
 
 
 def period(start, end):
@@ -284,7 +310,7 @@ async def spending(start_date: date, end_date: date, db: DB, user: Owner):
     end = period(start_date, end_date)
     rows = await db.execute(select(ledger.c.category, ledger.c.amount_kobo).where(
         ledger.c.owner == user.id, ledger.c.day.between(start_date, end),
-        ledger.c.type == "expense", ledger.c.currency == "NGN"))
+        ledger.c.reversed_by.is_(None), ledger.c.type == "expense", ledger.c.currency == "NGN"))
     counts = {}
     count = 0
     for category, amount in rows:
@@ -298,7 +324,7 @@ async def export_capture(db: DB, user: Owner):
     """Export v2 capture data only. Session and operation data stay private."""
     result = dict(format="atlas-capture-v2", timezone=ZONE.key,
                   exported_at=datetime.now(timezone.utc))
-    for table in (schedules, occurrences, accounts, ledger):
+    for table in (schedules, occurrences, accounts, ledger, transfers, changes):
         rows = await db.execute(select(table).where(table.c.owner == user.id))
         result[table.name] = [{k: v for k, v in row.items() if k != "owner"}
                               for row in rows.mappings()]
@@ -310,5 +336,6 @@ async def calendar(user: Owner, db: DB):
     now = datetime.now(ZONE)
     midnight = datetime.combine(now.date() + timedelta(days=1), datetime.min.time(), ZONE)
     return {"timezone": ZONE.key, "today": now.date(),
+            "income_categories": list((await income_categories(db, user.id)).values()),
             "categories": list((await expense_categories(db, user.id)).values()),
             "rollover_ms": int((midnight.timestamp() - now.timestamp()) * 1000) + 1000}

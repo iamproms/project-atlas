@@ -307,8 +307,15 @@ class LegacyAccount(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 # Keep the original Alembic foundation schema frozen.
-from sqlalchemy import Column
+from sqlalchemy import Column, Uuid
 sessions.append_column(Column("device", String(32)))
 sessions.append_column(Column("connected", DateTime(timezone=True)))
 sessions.append_column(Column("expires", DateTime(timezone=True)))
 sessions.append_column(Column("challenge", String(43)))
+
+from .finance_schema import account_columns, transfers_table, changes_table
+for column in account_columns():
+    accounts.append_column(column)
+transfers = transfers_table(Base.metadata)
+ledger.append_column(Column("reversed_by", Uuid))
+changes = changes_table(Base.metadata)
