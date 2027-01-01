@@ -1,5 +1,6 @@
 """Use KWallet directly so desktop startup order cannot switch credential stores."""
 import dbus
+from dbus.mainloop import NULL_MAIN_LOOP
 from keyring.backends.SecretService import Keyring
 
 
@@ -15,11 +16,13 @@ class Wallet:
         self.store = store
 
     def _open(self):
-        bus = dbus.SessionBus(private=True)
+        # Wallet calls are synchronous on a worker. Do not attach this transient
+        # connection to the widget service’s GLib dispatch thread.
+        bus = dbus.SessionBus(private=True, mainloop=NULL_MAIN_LOOP)
         # Closing this short-lived connection must not terminate the GLib companion.
         bus.set_exit_on_disconnect(False)
         try:
-            proxy = bus.get_object("org.kde.kwalletd6", "/modules/kwalletd6")
+            proxy = bus.get_object("org.kde.kwalletd6", "/modules/kwalletd6", introspect=False)
             wallet = dbus.Interface(proxy, "org.kde.KWallet")
             handle = wallet.open(wallet.networkWallet(), dbus.Int64(0), self.app)
             if handle < 0:

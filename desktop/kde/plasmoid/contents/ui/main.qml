@@ -35,7 +35,7 @@ PlasmoidItem {
             }
             const result = JSON.parse(response.value)
             root.view = result
-            if (data.command !== "view" || result.error) root.warning = result.error
+            if (data.command !== "view" || result.error || root.warning === "Atlas helper unavailable. Start it and sync.") root.warning = result.error
             if (data.command === "expense" && !root.warning) root.expense = false
         }
         if (reply.isFinished) finish()

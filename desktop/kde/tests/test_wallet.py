@@ -1,4 +1,5 @@
 import unittest
+from dbus.mainloop import NULL_MAIN_LOOP
 from unittest.mock import Mock, patch
 
 from wallet import Wallet, WalletUnavailable
@@ -32,6 +33,7 @@ class WalletTests(unittest.TestCase):
         interface.return_value.hasEntry.return_value = False
         self.store.read.return_value = "kwallet6"
         Wallet(self.store).get_password("Atlas Plasma", "test")
+        session.assert_called_once_with(private=True, mainloop=NULL_MAIN_LOOP)
         session.return_value.set_exit_on_disconnect.assert_called_once_with(False)
         session.return_value.close.assert_called_once()
 
