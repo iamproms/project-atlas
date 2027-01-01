@@ -9,8 +9,8 @@ export function toKobo(text) {
 
 export function money(amount) {
     if (!Number.isSafeInteger(amount)) return 'Outside display range';
-    const kobo = BigInt(amount);
-    return '₦' + (kobo / 100n).toLocaleString('en-NG') + '.' + String(kobo % 100n).padStart(2, '0');
+    const kobo = BigInt(Math.abs(amount));
+    return (amount < 0 ? '−₦' : '₦') + (kobo / 100n).toLocaleString('en-NG') + '.' + String(kobo % 100n).padStart(2, '0');
 }
 
 export function range(day, period) {

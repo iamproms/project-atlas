@@ -34,6 +34,7 @@ if (process.env.VITE_API_URL !== "http://127.0.0.1:8013" || process.env.OWNER_EM
  await p.getByText('1 of 1 completed').waitFor();
  await link('Finance');
  await field('Account name','OPay');
+ await field('Opening balance (₦)','0');
  await button('Save account');
  await field('Amount (₦)','1500.05');
  await field('Description (optional)','Lunch');
@@ -42,12 +43,35 @@ if (process.env.VITE_API_URL !== "http://127.0.0.1:8013" || process.env.OWNER_EM
  await p.getByText('₦1,500.05').first().waitFor();
  await p.reload();
  await p.getByText('Lunch').waitFor();
+ await button('Add account');
+ await field('Account name','Kuda');
+ await field('Opening balance (₦)','0');
+ await button('Save account');
+ await button('income');
+ await field('Amount (₦)','7000');
+ await p.getByLabel('Received in').selectOption({label:'Kuda'});
+ await p.getByLabel('Category',{exact:true}).selectOption({label:'Gifts'});
+ await button('Save income');
+ await p.getByText('₦5,499.95').first().waitFor();
+ await button('transfer');
+ await field('Amount (₦)','3000');
+ await field('Transfer fee (₦, optional)','10');
+ await button('Save transfer');
+ await p.getByText('₦5,489.95').first().waitFor();
+ await p.getByText('₦3,990.00').first().waitFor();
+ await p.getByText('₦1,499.95').first().waitFor();
+ for(const width of [1440,850,390]){
+    await p.setViewportSize({width,height:850});
+    await p.waitForTimeout(200);
+    assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ }
+ await p.setViewportSize({width:1440,height:900});
  await link('Review');
  await p.getByText('1 of 1 completed').waitFor();
  const dl=p.waitForEvent('download');
  await button('Download records');
  const json=JSON.parse(require('fs').readFileSync(await (await dl).path()));
- assert.equal(json.ledger_entries[0].amount_kobo,150005);
+ assert.equal(json.ledger_entries.find(r=>r.description==="Lunch").amount_kobo,150005);
  assert.equal(json.routine_occurrences[0].state,'completed');
  await link('Today');
  await p.getByText('1 of 1 completed').waitFor();
