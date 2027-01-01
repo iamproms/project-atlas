@@ -96,3 +96,5 @@ The first signing run creates a private key and password in
 directory outside the repository. Reuse it and increase versionCode for
 updates. If the directory is missing on a new machine, restore it before
 signing an update.
+
+While an Atlas activity is open it requests a refresh every minute. Background reconciliation is scheduled every 15 minutes and can be delayed by Android. Local changes request an upload immediately.

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
 import { format, parseISO } from 'date-fns';
-import { Check, Download, Plus } from 'lucide-react';
+import { Check, Download, Plus, GripVertical, ChevronUp, ChevronDown } from 'lucide-react';
 import { useRead, useWrite, Read, WriteError } from './captureData';
 import Finance from './Finance';
 import api from '../api/client';
@@ -10,7 +10,7 @@ import { money, nextDay, range } from '../utils/capture';
 import './capture.css';
 
 const uuid = () => crypto.randomUUID();
-const sections = ['morning', 'afternoon', 'evening'];
+const sections = ['morning', 'afternoon', 'evening', 'anytime'];
 const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const titles = { '/': 'Today', '/routines': 'Routines', '/finance': 'Finance', '/review': 'Review' };
 const pretty = day => format(parseISO(day), 'EEE, d MMM yyyy');
@@ -66,7 +66,7 @@ function ScheduleForm({ item, today, close }) {
         const form = new FormData(event.currentTarget);
         const data = { item_id: item?.item_id ?? uuid(), operation_id: uuid(),
             expected_revision: item?.revision ?? 0, name: form.get('name'), section: form.get('section'),
-            due: form.get('due') || null, effective: form.get('effective'), order: Number(form.get('order')),
+            due: form.get('due') || null, effective: form.get('effective'), order: item?.order ?? 0,
             weekdays: form.getAll('weekday').map(Number), retired: form.has('retired') };
         action.mutate({ path: 'routine-items', data }, { onSuccess: close });
     }
@@ -74,7 +74,7 @@ function ScheduleForm({ item, today, close }) {
         <form onSubmit={submit}>
             <label>Routine name<input required name="name" maxLength={255} defaultValue={item?.name} /></label>
             <div className="pair">
-                <label>Section<select name="section" defaultValue={item?.section}>{sections.map(s =>
+                <label>Section<select aria-label="Section" name="section" defaultValue={item?.section}>{sections.map(s =>
                     <option key={s} value={s}>{s[0].toUpperCase() + s.slice(1)}</option>)}</select></label>
                 <label>Time (optional)<input type="time" name="due" defaultValue={item?.due ?? ''} /></label>
             </div>
@@ -83,10 +83,7 @@ function ScheduleForm({ item, today, close }) {
                     <input name="weekday" type="checkbox" value={i+1} defaultChecked={!item || item.weekdays.includes(i+1)} />
                 </label>)}
             </div></fieldset>
-            <div className="pair">
-                <label>Effective from<input type="date" required name="effective" min={min} defaultValue={min} /></label>
-                <label>Display order<input type="number" required name="order" defaultValue={item?.order ?? 0} /></label>
-            </div>
+            <label>Effective from<input type="date" required name="effective" min={min} defaultValue={min} /></label>
             {item && <label className="row"><input type="checkbox" name="retired" defaultChecked={item.retired} /> Retire from this date</label>}
             <button className="primary" disabled={action.isPending}>Save schedule</button>
             {item && <button type="button" onClick={close}>Cancel</button>}
@@ -96,17 +93,65 @@ function ScheduleForm({ item, today, close }) {
 }
 
 function Routines({ today }) {
-    const query = useRead('routine-items');
+    const query = useRead('routine-items', { layout: true });
+    const action = useWrite();
     const [edit, setEdit] = useState(null);
+    const [drag, setDrag] = useState(null);
+    const [target, setTarget] = useState(null);
     const [version, setVersion] = useState(0);
     function close() { setEdit(null); setVersion(v => v+1); }
-    return <div className="columns"><section><h2>Latest schedules</h2>
-        <Read query={query}>{items => items.length ? items.map(item =>
-            <div className="entry" key={item.item_id}>
-                <div>{item.name}<small>{item.retired ? 'Retired' : item.weekdays.slice().sort().map(n => weekdays[n-1]).join(' ')}
-                    {' · '}{item.section} {item.due} · from {item.effective}</small></div>
-                <button onClick={() => setEdit(item)}>Edit</button>
-            </div>) : <p>Add your first routine and choose the days it repeats.</p>}</Read>
+    function move(group, from, to) {
+        if (action.isPending || from < 0 || from === to || !group[to]) return;
+        const expected = group.map(item => item.item_id);
+        const positions = [...expected];
+        positions.splice(to, 0, ...positions.splice(from, 1));
+        action.mutate({ path: 'routine-order', data: {
+            operation_id: uuid(), section: group[from].section, expected, positions,
+        } });
+    }
+    return <div className="columns"><section><h2>Routine order</h2>
+        <p>Drag or use the arrows within each section. Changes apply from today onward.</p>
+        <WriteError action={action} />
+        <Read query={query}>{items => items.length ? [...sections, 'retired'].map(section => {
+            const group = items.filter(i => (i.retired ? 'retired' : i.section) === section);
+            if (!group.length) return null;
+            const movable = section !== 'retired' && group.length > 1;
+            return <div key={section}><h3>{section}</h3>
+                {group.map((item, index) => {
+                    const from = group.findIndex(i => i.item_id === drag);
+                    return <div key={item.item_id} draggable={movable && !action.isPending}
+                        className={'entry schedule' + (target === item.item_id ? (from < index ? ' below' : ' above') : '')}
+                        onDragStart={e => {
+                            e.dataTransfer.setData('text/plain', item.item_id);
+                            e.dataTransfer.effectAllowed = 'move';
+                            setDrag(item.item_id);
+                        }}
+                        onDragOver={e => {
+                            if (from < 0) return;
+                            e.preventDefault();
+                            setTarget(from === index ? null : item.item_id);
+                        }}
+                        onDragEnd={() => { setDrag(null); setTarget(null); }}
+                        onDrop={e => {
+                            e.preventDefault();
+                            move(group, from, index);
+                            setDrag(null); setTarget(null);
+                        }}>
+                        {movable && <GripVertical size={16} aria-hidden />}
+                        <div>{item.name}<small>{item.due && item.due + ' · '}
+                            {item.weekdays.length === 7 ? 'Every day' : item.weekdays.slice().sort().map(n => weekdays[n-1]).join(' ')}
+                            {item.effective > today && ' · Starts ' + pretty(item.effective)}</small>
+                            {item.latest.revision !== item.revision && <small>Change scheduled for {pretty(item.latest.effective)}</small>}
+                        </div>
+                        {movable && <>{[[-1, ChevronUp], [1, ChevronDown]].map(([step, Icon]) =>
+                            <button key={step} disabled={!group[index+step] || action.isPending}
+                                aria-label={'Move ' + item.name + (step < 0 ? ' up' : ' down')}
+                                onClick={() => move(group, index, index+step)}><Icon size={18} /></button>)}</>}
+                        <button onClick={() => setEdit(item.latest)}>Edit</button>
+                    </div>;
+                })}
+            </div>;
+        }) : <p>Add your first routine and choose the days it repeats.</p>}</Read>
         <p><Link to="/habits">View earlier habits</Link></p>
     </section>
     <ScheduleForm key={edit?.item_id ?? version} item={edit} today={today} close={close} /></div>;

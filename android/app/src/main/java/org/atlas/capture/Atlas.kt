@@ -21,7 +21,7 @@ class Atlas : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        val periodic = PeriodicWorkRequestBuilder<SyncWorker>(30, TimeUnit.MINUTES)
+        val periodic = PeriodicWorkRequestBuilder<SyncWorker>(15, TimeUnit.MINUTES)
             .setConstraints(constraints()).build()
         WorkManager.getInstance(this).enqueueUniquePeriodicWork("reconcile", ExistingPeriodicWorkPolicy.UPDATE, periodic)
     }

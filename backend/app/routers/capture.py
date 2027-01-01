@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
 from ..database import get_db
-from ..models import User, receipts, schedules, occurrences, accounts, ledger, transfers, changes
+from ..models import User, receipts, schedules, routine_orders, occurrences, accounts, ledger, transfers, changes
 
 router = APIRouter(prefix="/v2", tags=["capture"])
 DB = Annotated[AsyncSession, Depends(get_db)]
@@ -26,13 +26,23 @@ class Mutation(BaseModel):
     operation_id: UUID
 
 
+Section = Literal["morning", "afternoon", "evening", "anytime"]
+SECTIONS = ("morning", "afternoon", "evening", "anytime")
+
+
+class Reorder(Mutation):
+    section: Section
+    expected: list[UUID] = Field(min_length=1)
+    positions: list[UUID] = Field(min_length=1)
+
+
 class Schedule(Mutation):
     item_id: UUID
     expected_revision: int = Field(ge=0, strict=True)
     name: str = Field(min_length=1, max_length=255)
     effective: date
     weekdays: set[Annotated[int, Field(strict=True, ge=1, le=7)]] = Field(min_length=1)
-    section: Literal["morning", "afternoon", "evening"]
+    section: Section
     due: str | None = Field(None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     order: int = 0
     retired: bool = False
@@ -94,9 +104,53 @@ async def rules(db, owner, day=None):
     return {row.item_id: row.rule for row in rows}
 
 
+async def ordered_rules(db, owner, day, include_future=False):
+    active = await rules(db, owner, day)
+    if include_future:
+        latest = await rules(db, owner)
+        # Show the current section and order, but always edit the latest revision.
+        active = {key: dict(active.get(key, rule), latest=rule) for key, rule in latest.items()}
+    rows = await db.execute(select(routine_orders).where(
+        routine_orders.c.owner == owner, routine_orders.c.effective <= day
+    ).order_by(routine_orders.c.effective))
+    ranks = {row.section: {key: i for i, key in enumerate(row.positions)} for row in rows}
+
+    def ordering(rule):
+        section = rule["section"]
+        rank = ranks.get(section, {})
+        return (SECTIONS.index(section), rank.get(rule["item_id"], len(rank)),
+                rule["due"] or "24:00", rule["order"], rule["item_id"])
+
+    return sorted(active.values(), key=ordering)
+
+
 @router.get("/routine-items")
-async def items(db: DB, user: Owner):
+async def items(db: DB, user: Owner, layout: bool = False):
+    if layout:
+        return await ordered_rules(db, user.id, datetime.now(ZONE).date(), include_future=True)
     return list((await rules(db, user.id)).values())
+
+
+@router.post("/routine-order")
+async def reorder(body: Reorder, db: DB, user: Owner):
+    owner = user.id
+
+    async def apply():
+        await lock_owner(db, owner)
+        day = datetime.now(ZONE).date()
+        rows = await ordered_rules(db, owner, day, include_future=True)
+        current = [r["item_id"] for r in rows if r["section"] == body.section and not r["retired"]]
+        positions = list(map(str, body.positions))
+        if current != list(map(str, body.expected)):
+            raise HTTPException(409, "Routine order changed. Refresh and try again.")
+        if sorted(current) != sorted(positions):
+            raise HTTPException(422, "Move routines within the same section.")
+        key = dict(owner=owner, section=body.section, effective=day)
+        await db.execute(routine_orders.delete().filter_by(**key))
+        await db.execute(routine_orders.insert().values(**key, positions=positions))
+        return {"positions": positions}
+
+    return await mutate(db, owner, body, "routine-order", apply)
 
 
 @router.post("/routine-items")
@@ -104,6 +158,7 @@ async def schedule(body: Schedule, db: DB, user: Owner):
     owner = user.id
 
     async def apply():
+        await lock_owner(db, owner)
         current = (await rules(db, owner)).get(body.item_id)
         if body.expected_revision != (current["revision"] if current else 0):
             raise HTTPException(409, current or {"revision": 0})
@@ -133,17 +188,13 @@ def status(row):
 
 @router.get("/routines")
 async def today(db: DB, user: Owner, day: date = Query(alias="date")):
-    active = await rules(db, user.id, day)
+    active = await ordered_rules(db, user.id, day)
     rows = await db.execute(select(occurrences).where(
         occurrences.c.owner == user.id, occurrences.c.day == day))
-    logs = {row.item_id: row for row in rows}
-    result = [dict(schedule=rule, **status(logs.get(key))) for key, rule in active.items()
+    logs = {str(row.item_id): row for row in rows}
+    result = [dict(schedule=rule, **status(logs.get(rule["item_id"]))) for rule in active
               if scheduled(rule, day)]
-    def ordering(entry):
-        rule = entry["schedule"]
-        return (["morning", "afternoon", "evening"].index(rule["section"]),
-                rule["due"] or "24:00", rule["order"], rule["item_id"])
-    return dict(date=day, timezone=ZONE.key, items=sorted(result, key=ordering))
+    return dict(date=day, timezone=ZONE.key, items=result)
 
 
 @router.put("/routine-occurrences/{item_id}/{day}")
@@ -324,7 +375,7 @@ async def export_capture(db: DB, user: Owner):
     """Export v2 capture data only. Session and operation data stay private."""
     result = dict(format="atlas-capture-v2", timezone=ZONE.key,
                   exported_at=datetime.now(timezone.utc))
-    for table in (schedules, occurrences, accounts, ledger, transfers, changes):
+    for table in (schedules, routine_orders, occurrences, accounts, ledger, transfers, changes):
         rows = await db.execute(select(table).where(table.c.owner == user.id))
         result[table.name] = [{k: v for k, v in row.items() if k != "owner"}
                               for row in rows.mappings()]

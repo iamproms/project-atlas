@@ -84,6 +84,33 @@ if (process.env.VITE_API_URL !== "http://127.0.0.1:8013" || process.env.OWNER_EM
  await p.waitForTimeout(300);
  assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  }
+ await link('Routines');
+ await field('Routine name','Make bed');
+ await p.getByLabel('Time (optional)').fill('07:00');
+ await button('Save schedule');
+ const first=p.locator('.schedule').first();
+ await first.filter({hasText:'Make bed'}).waitFor();
+ await button('Move Morning walk up');
+ await first.filter({hasText:'Morning walk'}).waitFor();
+ await p.locator('.schedule').nth(1).dragTo(first);
+ await first.filter({hasText:'Make bed'}).waitFor();
+ await field('Routine name','Read book');
+ await p.getByLabel('Section',{exact:true}).selectOption('anytime');
+ await button('Save schedule');
+ await p.getByText('Read book').waitFor();
+ await link('Today');
+ await p.getByText('anytime',{exact:true}).waitFor();
+ await p.getByText('1 of 3 completed').waitFor();
+ await link('Finance');
+ const lunch=p.locator('.transaction').filter({hasText:'Lunch'});
+ await lunch.getByText('Edit').click();
+ await field('Amount (₦)','1200');
+ await button('Save changes');
+ await lunch.getByText(/1,200.00/).waitFor();
+ p.once('dialog',d=>d.accept());
+ await lunch.getByText('Remove').click();
+ await lunch.waitFor({state:'detached'});
+ await p.getByText('₦6,990.00').first().waitFor();
  console.log('Browser checks passed');
  }finally{await browser.close()}
 })().catch(e=>{console.error(e.message);process.exit(1)})

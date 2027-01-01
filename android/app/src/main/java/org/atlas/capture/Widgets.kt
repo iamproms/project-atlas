@@ -107,7 +107,7 @@ class RoutineWidget : GlanceAppWidget() {
                 else {
                     val compact = LocalSize.current.height < 180.dp
                     val section = when { hour < 12 -> "morning"; hour < 18 -> "afternoon"; else -> "evening" }
-                    val rows = if (compact) today.items.filter { it.section == section }.ifEmpty {
+                    val rows = if (compact) today.items.filter { it.section == section || it.section == "anytime" }.ifEmpty {
                         today.items.filterNot { it.completed }.ifEmpty { today.items }
                     } else today.items
                     Label("Today · ${today.progress}", 15, ink,

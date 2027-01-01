@@ -7,7 +7,7 @@ export function useRead(path, params, options = {}) {
     return useQuery({
         queryKey: ['capture', user.id, path, params],
         queryFn: async ({ signal }) => (await api.get('/v2/' + path, { params, signal })).data,
-        retry: 1, ...options,
+        retry: 1, refetchInterval: 60000, ...options,
     });
 }
 

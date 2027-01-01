@@ -38,6 +38,30 @@ class Capture(unittest.TestCase):
         self.headers = {"Authorization": "Bearer " + self.tokens["access_token"]}
         self.day = datetime.now(ZONE).date()
 
+    def test_routine_order(self):
+        def post(path, body, code=200):
+            response = self.client.post("/v2/" + path, headers=self.headers, json=body)
+            self.assertEqual(response.status_code, code, response.text)
+            return response.json()
+
+        a, b, c = uid(), uid(), uid()
+        for key, due, section in [(a, "06:00", "morning"), (b, None, "morning"), (c, None, "anytime")]:
+            data = dict(operation_id=uid(), item_id=key, name=key, expected_revision=0,
+                        effective=str(self.day), section=section, weekdays=list(range(1, 8)), due=due)
+            post("routine-items", data)
+        tomorrow = self.day + timedelta(days=1)
+        post("routine-items", dict(data, item_id=b, operation_id=uid(), section="morning",
+                                   effective=str(tomorrow), expected_revision=1, name="Later edit"))
+        change = dict(operation_id=uid(), section="morning", expected=[a,b], positions=[b,a])
+        post("routine-order", change)
+        post("routine-order", change)
+        post("routine-order", dict(change, operation_id=uid()), 409)
+        post("routine-order", dict(change, operation_id=uid(), expected=[b,a], positions=[b,c]), 422)
+        for day in (self.day, tomorrow):
+            result = self.client.get(f"/v2/routines?date={day}", headers=self.headers).json()
+            self.assertEqual([r["schedule"]["item_id"] for r in result["items"]], [b,a,c])
+        self.assertEqual(result["items"][0]["schedule"]["name"], "Later edit")
+
     def test_desktop_connection(self):
         from hashlib import sha256
         from base64 import urlsafe_b64encode

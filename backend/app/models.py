@@ -319,3 +319,11 @@ for column in account_columns():
 transfers = transfers_table(Base.metadata)
 ledger.append_column(Column("reversed_by", Uuid))
 changes = changes_table(Base.metadata)
+
+# A daily ordering preference applies until superseded, independently of schedule edits.
+import sqlalchemy as sa
+routine_orders = sa.Table("routine_orders", Base.metadata,
+    sa.Column("owner", sa.Uuid, sa.ForeignKey("users.id"), primary_key=True),
+    sa.Column("section", sa.String(16), primary_key=True),
+    sa.Column("effective", sa.Date, primary_key=True),
+    sa.Column("positions", sa.JSON, nullable=False))

@@ -28,9 +28,21 @@ class ExpenseActivity : CaptureActivity()
 
 open class CaptureActivity : ComponentActivity() {
     private val app get() = application as Atlas
+    private val refresh = object : Runnable {
+        override fun run() {
+            app.sync()
+            window.decorView.postDelayed(this, 60_000L)
+        }
+    }
+
+    override fun onPause() {
+        window.decorView.removeCallbacks(refresh)
+        super.onPause()
+    }
+
     override fun onResume() {
         super.onResume()
-        app.sync()
+        refresh.run()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

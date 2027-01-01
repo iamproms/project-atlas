@@ -76,7 +76,7 @@ class Companion(dbus.service.Object):
         if self.again:
             self.again = False
             return self.start()
-        interval = 900
+        interval = 300
         if state in ("Offline · retrying", "Unlock wallet or sign in", "Check wallet or API settings"):
             interval = self.delay
             self.delay = min(900, self.delay * 2)

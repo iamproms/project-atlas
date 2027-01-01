@@ -40,7 +40,7 @@ preference for this session, not an access control.
 The companion caches today's and tomorrow's schedules and today's spending.
 A dash means no complete spending snapshot for the day. Local saves are
 pending until acknowledged. The service syncs after edits, on opening the
-panel, on manual request and every 15 minutes while running. Connection
+panel, on manual request and every five minutes while running. The open panel also requests a sync every minute. Connection
 failures retry with increasing delays. A conflict shows both states.
 **Keep server** discards the conflicting device edits for that occurrence.
 **Use device** retries the latest local state against the displayed revision.

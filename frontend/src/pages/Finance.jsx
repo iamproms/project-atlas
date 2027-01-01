@@ -122,10 +122,10 @@ function QuickEntry({ accounts, categories, income, entry, close }) {
         };
         action.mutate(entry ? { path: 'finance/correct', data: {
             id: entry.id, expected_revision: entry.revision, operation_id: uuid(), replacement: data,
-            reason: form.get('reason'),
+            reason: form.get('reason').trim() || 'Edited transaction',
         } } : { path: 'finance/transactions', data }, { onSuccess: () => saved(data) });
     }
-    return <section><h2>{entry ? 'Correct transaction' : 'Quick entry'}</h2>
+    return <section><h2>{entry ? 'Edit transaction' : 'Quick entry'}</h2>
         <form onSubmit={submit}>
             <fieldset disabled={locked(action)} className="grid gap-3 min-w-0">
                 <div className="kinds">{Object.entries(kinds).map(([type, Icon]) =>
@@ -158,9 +158,9 @@ function QuickEntry({ accounts, categories, income, entry, close }) {
                             'Saved with this transaction and available next time.'}</small></label>}
                 </>}
                 <label>Description (optional)<input value={memo} onChange={e => setMemo(e.target.value)} maxLength={255} /></label>
-                {entry && <label>Reason for correction<input name="reason" required maxLength={255} /></label>}
+                {entry && <label>Reason for edit (optional)<input name="reason" maxLength={255} /></label>}
             </fieldset>
-            <button className="primary" disabled={locked(action) || !canSave}>{entry ? 'Save correction' : 'Save ' + kind}</button>
+            <button className="primary" disabled={locked(action) || !canSave}>{entry ? 'Save changes' : 'Save ' + kind}</button>
             {entry && <button type="button" onClick={close} disabled={locked(action)}>Cancel</button>}
             <WriteError action={action} onSuccess={() => saved(action.variables.data)} />
             {action.isSuccess && !amount && <small role="status">Saved</small>}
@@ -174,8 +174,11 @@ function History({ dates, accounts, open }) {
     const action = useWrite();
     const account = id => accounts.find(a => a.id === id)?.name;
     function reverse(entry) {
-        const reason = window.prompt('Reverse this entry and any linked fee? Enter a reason to confirm.');
-        if (!reason?.trim()) return;
+        const label = entry.description || entry.category || entry.type;
+        if (!window.confirm(`Remove “${label}” (${money(entry.amount_kobo)}) from ${account(entry.account_id)}?` +
+            (entry.fee_kobo ? ' The transfer fee will also be removed.' : '') +
+            ' Balances and totals will update. The original stays in your audit records.')) return;
+        const reason = 'Removed from transaction history';
         action.mutate({ path: 'finance/correct', data: {
             operation_id: uuid(), id: entry.id, expected_revision: entry.revision, reason,
         } });
@@ -183,15 +186,15 @@ function History({ dates, accounts, open }) {
     return <section><h2>Transaction history</h2>
         <Read query={rows}>{list => <>
             {!list.length && <p>No transactions in this period.</p>}
-            {list.slice(0,20).map(entry => <details key={entry.id}>
-                <summary><span className="movement"><span>{entry.description}</span>
+            {list.slice(0,20).map(entry => <div className="transaction" key={entry.id}>
+                <span className="movement"><span>{entry.description || entry.category || entry.type}</span>
                     <strong>{['expense','debit'].includes(entry.type) ? '−' : entry.type === 'transfer' ? '↔ ' : '+'}{money(entry.amount_kobo)}</strong>
                 </span><small>{entry.day} · {entry.category} · {account(entry.account_id)}
                     {entry.destination_id && ' → ' + account(entry.destination_id)}
-                    {!!entry.fee_kobo && ' · Fee ' + money(entry.fee_kobo)}</small></summary>
-                <div className="row">{kinds[entry.type] && <button onClick={() => open({ entry })}>Correct</button>}
-                    <button disabled={locked(action)} onClick={() => reverse(entry)}>Reverse</button></div>
-            </details>)}
+                    {!!entry.fee_kobo && ' · Fee ' + money(entry.fee_kobo)}</small>
+                <div className="transaction-actions">{kinds[entry.type] && <button onClick={() => open({ entry })}>Edit</button>}
+                    <button disabled={locked(action)} onClick={() => reverse(entry)}>Remove</button></div>
+            </div>)}
             {offset > 0 && <button onClick={() => setOffset(offset-20)}>Previous</button>}
             {list.length > 20 && <button onClick={() => setOffset(offset+20)}>Next</button>}
         </>}</Read>

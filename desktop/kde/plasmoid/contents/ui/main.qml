@@ -48,7 +48,7 @@ PlasmoidItem {
         running: root.visible
         repeat: true
         interval: root.view.busy ? 1000 : 60000
-        onTriggered: root.send({command: "view"})
+        onTriggered: root.send({command: root.expanded && !root.view.busy && !root.view.needsLogin ? "sync" : "view"})
     }
     compactRepresentation: Controls.ToolButton {
         icon.name: "view-calendar-tasks"
