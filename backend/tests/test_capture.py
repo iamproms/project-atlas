@@ -92,6 +92,14 @@ class Capture(unittest.TestCase):
         self.assertEqual(c.get(query, headers=other).json(), [])
         report = c.get(query.replace("transactions", "reports/finance"), headers=self.headers).json()
         self.assertEqual(report["total_kobo"], 150000)
+        def categories(headers):
+            return c.get("/v2/calendar", headers=headers).json()["categories"]
+        self.assertIn("Transport", categories(self.headers))
+        self.assertIn("Lunch", categories(self.headers))
+        self.assertNotIn("Lunch", categories(other))
+        again = c.post(path, headers=self.headers, json=dict(expense, operation_id=uid(), id=uid(), category=" lunch "))
+        self.assertEqual(again.json()["category"], "Lunch")
+        self.assertEqual(categories(self.headers).count("Lunch"), 1)
         for amount in [0, -1, 1.1, True, "100"]:
             self.assertEqual(c.post(path, headers=self.headers,
                                    json=dict(expense, amount_kobo=amount)).status_code, 422)

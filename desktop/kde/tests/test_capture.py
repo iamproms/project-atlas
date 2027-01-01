@@ -26,6 +26,12 @@ class Capture(unittest.TestCase):
             self.store.save("accounts", [{"id": "cash", "name": "Cash"}])
         self.store.merge(self.day, [routine()], {})
 
+    def test_offline_category(self):
+        self.store.purchase("50", "", " Books ", "cash")
+        self.store.purchase("50", "", "books", "cash")
+        self.assertEqual(self.store.view()["categories"], ["Food", "Books"])
+        self.assertEqual(self.store.view()["defaults"][0], "Books")
+
     def test_restart_and_retry(self):
         self.store.change(self.day, "walk", "completed", 0)
         self.store.change(self.day, "walk", "unrecorded", 1)

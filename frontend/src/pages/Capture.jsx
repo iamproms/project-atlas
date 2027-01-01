@@ -147,7 +147,11 @@ function Routines({ today }) {
     <ScheduleForm key={edit?.item_id ?? version} item={edit} today={today} close={close} /></div>;
 }
 
-function ExpenseForm({ accounts }) {
+function ExpenseForm({ accounts, categories = ['Food'] }) {
+    const [selected, setSelected] = useState('Food');
+    const [custom, setCustom] = useState('');
+    const name = selected || custom.trim();
+    const category = categories.find(c => c.toLowerCase() === name.toLowerCase()) || name;
     const action = useWrite();
     const [adding, setAdding] = useState(false);
     const [amount, setAmount] = useState('');
@@ -156,7 +160,9 @@ function ExpenseForm({ accounts }) {
     const create = adding || !accounts.length;
     const pending = action.isPending || (action.isError && (!action.error.response || action.error.response.status >= 500));
     function saved(response) {
-        if (response.data.account_id) { setAmount(''); setDescription(''); }
+        if (response.data.account_id) {
+            setAmount(''); setDescription(''); setCustom(''); setSelected(response.data.category);
+        }
         else { setAdding(false); setAccount(response.data.id); }
     }
     function submit(event) {
@@ -165,7 +171,7 @@ function ExpenseForm({ accounts }) {
         const base = { operation_id: uuid(), id: uuid() };
         if (create) action.mutate({ path: 'accounts', data: { ...base, name: form.get('name') } }, { onSuccess: saved });
         else if (toKobo(amount)) action.mutate({ path: 'transactions', data: {
-            ...base, amount_kobo: toKobo(amount), category: form.get('category'), description: form.get('description'),
+            ...base, amount_kobo: toKobo(amount), category, description: form.get('description'),
             account_id: form.get('account'), occurred_at: new Date().toISOString(),
         } }, { onSuccess: saved });
     }
@@ -177,13 +183,19 @@ function ExpenseForm({ accounts }) {
                     onChange={e => setAmount(e.target.value)} /></label>
                 {amount && !toKobo(amount) && <small>Enter a positive amount with up to two decimal places.</small>}
                 <label>Description (optional)<input name="description" value={description} onChange={e => setDescription(e.target.value)} maxLength={255} /></label>
-                <label>Category<input name="category" list="categories" defaultValue="Food" required maxLength={50} /></label>
-                <datalist id="categories">{['Food','Transport','Internet','Personal Upkeep','Other'].map(c => <option key={c}>{c}</option>)}</datalist>
+                <label>Category<select value={selected} onChange={e => setSelected(e.target.value)}>
+                    {categories.map(c => <option key={c} value={c}>{c}</option>)}
+                    <option value="">+ Add category</option>
+                </select></label>
+                {!selected && <label>New category<input required maxLength={50} autoFocus
+                    value={custom} onChange={e => setCustom(e.target.value)} placeholder="e.g. Pet care" />
+                    <small>{category && categories.includes(category) ? `Using existing category: ${category}` :
+                        'Saved with this expense and available next time.'}</small></label>}
                 <label>Payment account<select name="account" value={account || accounts[0].id} onChange={e => setAccount(e.target.value)}>
                     {accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
             </>}
             </fieldset>
-            <button className="primary" disabled={pending || (!create && !toKobo(amount))}>
+            <button className="primary" disabled={pending || (!create && (!category || !toKobo(amount)))}>
                 {action.isPending ? 'Saving…' : create ? 'Save account' : 'Save expense'}</button>
             {!!accounts.length && <button type="button" disabled={pending} onClick={() => { action.reset(); setAdding(!adding); }}>
                 {adding ? 'Cancel' : 'Add account'}</button>}
@@ -257,7 +269,7 @@ function Review({ dates }) {
     </div></div>;
 }
 
-function Workspace({ path, today, timezone }) {
+function Workspace({ path, today, timezone, categories }) {
     const [period, setPeriod] = useState(path === '/' ? 'Day' : 'Month');
     const initial = new URLSearchParams(window.location.search).get('day');
     const [selected, setSelected] = useState(initial && /^\d{4}-\d\d-\d\d$/.test(initial) &&
@@ -283,7 +295,7 @@ function Workspace({ path, today, timezone }) {
                 <Link to="/legacy">Open previous dashboard</Link></section></div></div>}
         {path === '/routines' && <Routines today={today} />}
         {path === '/finance' && <Read query={accounts}>{list => <div className="columns finance">
-            <ExpenseForm accounts={list} /><div><Spending dates={dates} />
+            <ExpenseForm accounts={list} categories={categories} /><div><Spending dates={dates} />
                 <Ledger key={dates.start_date+day} dates={dates} accounts={list} /></div>
         </div>}</Read>}
         {path === '/review' && <Review dates={dates} />}

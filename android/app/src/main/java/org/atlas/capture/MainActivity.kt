@@ -165,7 +165,7 @@ open class CaptureActivity : ComponentActivity() {
 
 @Composable
 private fun SignIn(server: String?, working: Boolean, submit: (String, String, String) -> Unit) {
-    var base by remember { mutableStateOf(server ?: if (BuildConfig.DEBUG) "http://127.0.0.1:8097" else "https://") }
+    var base by remember { mutableStateOf(server ?: if (BuildConfig.DEBUG) "http://127.0.0.1:8097" else "https://atlas-api-theta-five.vercel.app") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     Text("Atlas", style = MaterialTheme.typography.headlineLarge)
@@ -187,7 +187,11 @@ private fun SignIn(server: String?, working: Boolean, submit: (String, String, S
 private fun QuickExpense(today: Today, working: Boolean, save: (String, String, String, String) -> Unit) {
     var amount by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
-    var category by remember { mutableStateOf(today.category) }
+    var selected by remember { mutableStateOf(today.category) }
+    var custom by remember { mutableStateOf("") }
+    var picking by remember { mutableStateOf(false) }
+    val name = selected.ifEmpty { custom.trim() }
+    val category = today.categories.find { it.equals(name, ignoreCase = true) } ?: name
     var account by remember(today.accounts) {
         mutableStateOf(today.accounts.find { it.id == today.account } ?: today.accounts.firstOrNull())
     }
@@ -198,8 +202,21 @@ private fun QuickExpense(today: Today, working: Boolean, save: (String, String, 
         isError = amount.isNotBlank() && kobo(amount) == null, modifier = Modifier.fillMaxWidth())
     OutlinedTextField(description, { description = it.take(255) }, singleLine = true,
         label = { Text("Description (optional)") }, modifier = Modifier.fillMaxWidth())
-    OutlinedTextField(category, { category = it.take(50) }, label = { Text("Category") },
-        singleLine = true, modifier = Modifier.fillMaxWidth())
+    Box {
+        OutlinedButton({ picking = true }, modifier = Modifier.fillMaxWidth()) {
+            Text("Category · " + selected.ifEmpty { "New category" } + "  ▾")
+        }
+        DropdownMenu(expanded = picking, onDismissRequest = { picking = false }) {
+            DropdownMenuItem(text = { Text("+ Add category") }, onClick = { selected = ""; picking = false })
+            today.categories.forEach { option ->
+                DropdownMenuItem(text = { Text(option) }, onClick = { selected = option; picking = false })
+            }
+        }
+    }
+    if (selected.isEmpty()) {
+        OutlinedTextField(custom, { custom = it.take(50) }, label = { Text("New category") },
+            singleLine = true, modifier = Modifier.fillMaxWidth())
+    }
     Box {
         OutlinedButton({ expanded = true }, enabled = account != null) {
             Text(account?.let { "Pay with ${it.name}  ▾" } ?: "Add an account on the web and sync")

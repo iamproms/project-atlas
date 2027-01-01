@@ -6,7 +6,7 @@
     "Description": "Today's routines and quick expenses",
     "Icon": "view-calendar-tasks",
     "Category": "Utilities",
-    "Version": "0.1.1",
+    "Version": "0.1.2",
     "Authors": [{"Name": "Atlas"}]
   },
   "X-Plasma-API-Minimum-Version": "6.0"

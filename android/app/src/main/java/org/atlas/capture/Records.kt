@@ -56,7 +56,8 @@ data class Account(val id: String, val name: String)
 data class Today(
     val day: String, val items: List<Routine>, val accounts: List<Account>, val cached: Boolean,
     val spending: String, val count: Int, val queue: List<Pending>, val status: String,
-    val category: String, val account: String, val privacy: Boolean, val identity: String?
+    val category: String, val account: String, val privacy: Boolean, val identity: String?,
+    val categories: List<String> = listOf("Food")
 ) {
     val progress get() = "${items.count { it.completed }} of ${items.size} done"
     val sync get() = syncLabel(queue, status)
@@ -94,6 +95,12 @@ class Store internal constructor(val dao: Records, private val transaction: (() 
     fun zone(): ZoneId = ZoneId.of(dao.read("zone") ?: "Africa/Lagos")
     fun day(now: Instant = Instant.now()) = now.atZone(zone()).toLocalDate().toString()
 
+    fun categories(): List<String> {
+        val names = JSONArray(dao.read("categories") ?: "[]")
+        return (listOf("Food") + List(names.length()) { names.getString(it) } +
+            listOfNotNull(dao.read("category"))).distinctBy { it.lowercase() }
+    }
+
     fun today(): Today = atomic {
         val date = day()
         val pending = dao.queue()
@@ -114,7 +121,7 @@ class Store internal constructor(val dao: Records, private val transaction: (() 
         Today(date, items, accounts, cached != null,
             if (dao.read("synced:$date") == null) "—" else money(sum), amounts.length(),
             pending, dao.read("status") ?: "Waiting for sync", dao.read("category") ?: "Food",
-            dao.read("account").orEmpty(), dao.read("privacy") == "true", dao.read("identity"))
+            dao.read("account").orEmpty(), dao.read("privacy") == "true", dao.read("identity"), categories())
     }
 
     private fun enqueue(path: String, date: String, body: JSONObject) {
@@ -148,6 +155,7 @@ class Store internal constructor(val dao: Records, private val transaction: (() 
         val expenses = JSONObject(dao.read("expenses:$date") ?: "{}")
         put("expenses:$date", expenses.put(id, value).toString())
         put("account", account)
+        put("categories", JSONArray((categories() + category.trim()).distinctBy { it.lowercase() }).toString())
         put("category", category.trim())
     }
 

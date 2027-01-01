@@ -45,6 +45,13 @@ class CaptureTest {
         assertEquals("2 pending · Saved locally", store.today().sync)
     }
 
+    @Test fun reuseOfflineCategories() {
+        store.put("categories", """["Food","Transport"]""")
+        store.purchase("10", "", " Books ", "cash")
+        store.purchase("10", "", "books", "cash")
+        assertEquals(listOf("Food", "Transport", "Books"), store.today().categories)
+    }
+
     @Test fun exactMoney() {
         assertEquals(150005L, kobo("1500.05"))
         assertEquals(29L, kobo("0.29"))

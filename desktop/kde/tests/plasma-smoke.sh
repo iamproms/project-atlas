@@ -24,6 +24,8 @@ source = source.replace("Controls.CheckBox {", """Controls.CheckBox {
 source = source.replace('text: "Save expense"', '''text: "Save expense"
                             Component.onCompleted: Qt.callLater(() => {
                                 amount.text = "1500.05"
+                                category.selected = ""
+                                customCategory.text = "Books"
                                 click()
                             })''')
 path.write_text(source)

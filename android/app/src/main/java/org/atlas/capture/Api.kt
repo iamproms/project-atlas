@@ -143,6 +143,11 @@ fun reconcile(store: Store, call: (String, String, String?) -> String) {
     fun get(path: String) = call("GET", "/v2/$path", null)
     val calendar = JSONObject(get("calendar"))
     val today = LocalDate.parse(calendar.getString("today"))
+    calendar.optJSONArray("categories")?.let { names ->
+        val synced = List(names.length()) { names.getString(it) }
+        val pending = store.dao.queue().filter { it.path == "transactions" }.map { JSONObject(it.body).getString("category") }
+        store.put("categories", JSONArray((synced + pending).distinctBy { it.lowercase() }).toString())
+    }
     store.put("zone", calendar.getString("timezone"))
     store.put("accounts", JSONArray(get("accounts")).toString())
     var offset = 0

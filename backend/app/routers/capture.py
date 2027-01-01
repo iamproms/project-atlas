@@ -193,6 +193,23 @@ async def add_account(body: Account, db: DB, user: Owner):
     return await mutate(db, owner, body, "account", apply)
 
 
+DEFAULT_CATEGORIES = (
+    "Food", "Groceries", "Transport", "Fuel", "Airtime", "Internet", "Utilities",
+    "Rent", "Personal Upkeep", "Health", "Shopping", "Education", "Entertainment",
+    "Subscriptions", "Gifts", "Other",
+)
+
+
+async def expense_categories(db, owner):
+    names = {name.casefold(): name for name in DEFAULT_CATEGORIES}
+    used = await db.scalars(select(ledger.c.category).where(
+        ledger.c.owner == owner, ledger.c.type == "expense"
+    ).distinct().order_by(ledger.c.category))
+    for name in used:
+        names.setdefault(name.casefold(), name)
+    return names
+
+
 @router.post("/transactions")
 async def purchase(body: Expense, db: DB, user: Owner):
     owner = user.id
@@ -201,8 +218,10 @@ async def purchase(body: Expense, db: DB, user: Owner):
         if not await db.scalar(select(accounts.c.id).filter_by(owner=owner, id=body.account_id)):
             raise HTTPException(404, "Unknown payment account")
         values = body.model_dump(exclude={"operation_id"})
+        names = await expense_categories(db, owner)
+        values["category"] = names.get(body.category.casefold(), body.category)
         values.update(day=body.occurred_at.astimezone(ZONE).date(), revision=1,
-                      description=body.description or body.category,
+                      description=body.description or values["category"],
                       occurred_at=body.occurred_at.astimezone(timezone.utc).isoformat())
         existing = (await db.execute(select(ledger).filter_by(owner=owner, id=body.id))).first()
         if existing:
@@ -287,8 +306,9 @@ async def export_capture(db: DB, user: Owner):
 
 
 @router.get("/calendar")
-async def calendar(user: Owner):
+async def calendar(user: Owner, db: DB):
     now = datetime.now(ZONE)
     midnight = datetime.combine(now.date() + timedelta(days=1), datetime.min.time(), ZONE)
     return {"timezone": ZONE.key, "today": now.date(),
+            "categories": list((await expense_categories(db, user.id)).values()),
             "rollover_ms": int((midnight.timestamp() - now.timestamp()) * 1000) + 1000}

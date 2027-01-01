@@ -105,6 +105,13 @@ def reconcile(store, call):
     with store.db:
         store.save("zone", calendar["timezone"])
         store.save("accounts", accounts)
+        if "categories" in calendar:
+            names = {name.casefold(): name for name in calendar["categories"]}
+            for row in store.pending():
+                if row["target"] == "transactions":
+                    name = json.loads(row["body"])["category"]
+                    names.setdefault(name.casefold(), name)
+            store.save("categories", list(names.values()))
     day = calendar["today"]
     amounts = {}
     offset = 0

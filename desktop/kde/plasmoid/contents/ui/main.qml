@@ -254,12 +254,24 @@ PlasmoidItem {
                                 placeholderText: "Description (optional)"
                             }
                             Controls.Label { text: "Category" }
-                            Controls.TextField {
+                            Controls.ComboBox {
                                 id: category
                                 Layout.fillWidth: true
+                                property string selected: root.view.defaults[0]
+                                readonly property string value: selected || customCategory.text.trim()
+                                model: (root.view.categories || ["Food"]).concat(["+ Add category"])
+                                currentIndex: selected ? Math.max(0, model.indexOf(selected)) : count - 1
+                                onActivated: index => {
+                                    selected = index === count - 1 ? "" : model[index]
+                                    if (!selected) customCategory.forceActiveFocus()
+                                }
+                            }
+                            Controls.TextField {
+                                id: customCategory
+                                visible: !category.selected
+                                Layout.fillWidth: true
                                 maximumLength: 50
-                                text: root.view.defaults[0]
-                                placeholderText: "Category"
+                                placeholderText: "New category"
                             }
                             Controls.Label { text: "Payment account" }
                             Controls.ComboBox {
@@ -281,8 +293,8 @@ PlasmoidItem {
                                 Layout.topMargin: 6
                                 highlighted: true
                                 text: "Save expense"
-                                enabled: !root.waiting && !!account.currentValue && !!amount.text && !!category.text
-                                onClicked: root.send({command:"expense", amount:amount.text, category:category.text,
+                                enabled: !root.waiting && !!account.currentValue && !!amount.text && !!category.value
+                                onClicked: root.send({command:"expense", amount:amount.text, category:category.value,
                                     description:description.text, account:account.currentValue})
                             }
                         }

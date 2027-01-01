@@ -78,8 +78,14 @@ class Store:
             item.update(state=state, revision=revision + 1)
             self.save("routine:" + day, items)
 
+    def categories(self):
+        names = self.read("categories", ["Food"])
+        return {name.casefold(): name for name in names}
+
     def purchase(self, amount, description, category, account):
         category, description = category.strip(), description.strip()
+        names = self.categories()
+        category = names.setdefault(category.casefold(), category)
         if not category or len(category) > 50 or len(description) > 255:
             raise ValueError("Check the category and description.")
         now = datetime.now(timezone.utc)
@@ -95,6 +101,7 @@ class Store:
             amounts[data["id"]] = data["amount_kobo"]
             self.save("expenses:" + day, amounts)
             self.save("defaults", [category, account])
+            self.save("categories", list(names.values()))
 
     def merge(self, day, items, amounts=None):
         # Preserve edits made while the snapshot was in flight.
@@ -160,6 +167,7 @@ class Store:
             problems.append(dict(id=row["operation"], label=label, conflict=bool(row["conflict"])))
         return dict(day=day, items=items or [], cached=items is not None,
                     completed=sum(i["state"] == "completed" for i in items or []),
+                    categories=list(self.categories().values()),
                     accounts=self.read("accounts", []), defaults=self.read("defaults", ["Food", ""]),
                     spending=naira(sum(amounts.values())) if amounts is not None else "—",
                     count=len(amounts or {}), pending=len(pending), problems=problems)

@@ -73,3 +73,26 @@ android. This test uses a disposable database, a temporary API on port 8027
 and the Android client's HTTP and reconciliation code on the JVM. It simulates
 a lost server response and a competing client edit. Room and Keystore are
 substituted with in-memory test implementations. No connected device is used.
+
+## Personal release
+
+The release app uses org.atlas.capture and defaults to the hosted Atlas API.
+Its storage and login are separate from the USB preview. From android on the
+configured workstation, run the following commands.
+
+```sh
+source .tools/env
+gradle :app:assembleRelease
+bash sign-release.sh
+```
+
+Transfer only app/build/outputs/apk/release/atlas.apk to the phone.
+Open the installed app, confirm the HTTPS address, sign in, and add the
+release widgets from the launcher. Check any pending preview edits before
+removing the debug app.
+
+The first signing run creates a private key and password in
+~/.local/share/atlas-android-signing. Keep an encrypted backup of this
+directory outside the repository. Reuse it and increase versionCode for
+updates. If the directory is missing on a new machine, restore it before
+signing an update.
