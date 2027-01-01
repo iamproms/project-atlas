@@ -14,7 +14,8 @@ from gi.repository import GLib
 import requests
 
 from store import Store
-from sync import Remote, SessionExpired, reconcile
+from sync import Remote, SessionExpired, WalletUnavailable, reconcile
+import browser_login
 
 NAME = "org.atlas.Capture"
 ROOT = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "atlas-capture"
@@ -26,12 +27,12 @@ class Companion(dbus.service.Object):
         super().__init__(bus, "/Capture")
         self.store = store
         self.state = "Starting"
-        self.busy = self.again = False
+        self.busy = self.again = self.linking = self.needs_login = False
         self.delay = 15
         self.timer = None
         self.start()
 
-    def start(self):
+    def start(self, link=False):
         if self.busy:
             self.again = True
         else:
@@ -39,17 +40,27 @@ class Companion(dbus.service.Object):
                 GLib.source_remove(self.timer)
                 self.timer = None
             self.busy = True
-            self.state = "Syncing"
+            self.linking = bool(link)
+            self.state = "Approve in your browser" if link else "Syncing"
             Thread(target=self.worker, daemon=True).start()
         return False
 
     def worker(self):
         store = Store(PATH)
         try:
-            reconcile(store, Remote(store).call)
+            remote = Remote(store)
+            if self.linking:
+                browser_login.connect(remote)
+            reconcile(store, remote.call)
             state = "Up to date"
         except SessionExpired:
-            state = "Sign in with the Atlas helper"
+            state = "Sign in to sync"
+        except WalletUnavailable:
+            state = "Unlock wallet or sign in"
+        except browser_login.Cancelled:
+            state = "Sign-in cancelled"
+        except TimeoutError:
+            state = "Sign-in timed out"
         except requests.RequestException:
             state = "Offline · retrying"
         except Exception:
@@ -59,13 +70,14 @@ class Companion(dbus.service.Object):
         GLib.idle_add(self.finished, state)
 
     def finished(self, state):
-        self.busy = False
+        self.busy = self.linking = False
+        self.needs_login = state not in ("Up to date", "Offline · retrying")
         self.state = state
         if self.again:
             self.again = False
             return self.start()
         interval = 900
-        if state == "Offline · retrying":
+        if state in ("Offline · retrying", "Unlock wallet or sign in", "Check wallet or API settings"):
             interval = self.delay
             self.delay = min(900, self.delay * 2)
         else:
@@ -82,7 +94,11 @@ class Companion(dbus.service.Object):
         try:
             data = json.loads(message)
             command = data["command"]
-            if command == "change":
+            if command == "login":
+                if self.busy:
+                    raise ValueError("A sync is already running.")
+                self.start(link=True)
+            elif command == "change":
                 self.store.change(data["day"], data["id"], data["state"], data["revision"])
             elif command == "expense":
                 self.store.purchase(data["amount"], data["description"], data["category"], data["account"])
@@ -94,13 +110,13 @@ class Companion(dbus.service.Object):
                                           (data["operation"],))
             elif command not in ("sync", "view"):
                 raise ValueError("Unknown action.")
-            if command != "view":
+            if command not in ("login", "view"):
                 self.start()
         except ValueError as exc:
             error = str(exc) if type(exc) is ValueError else "Invalid request."
         except Exception:
             error = "Could not save. Check local storage."
-        return json.dumps(dict(self.store.view(), status=self.state, busy=self.busy, error=error))
+        return json.dumps(dict(self.store.view(), status=self.state, busy=self.busy, needsLogin=self.needs_login, error=error))
 
 
 def main():

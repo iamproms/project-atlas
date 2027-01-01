@@ -8,23 +8,25 @@ routines and a payment account in the web app before first sync.
 
 Use Plasma 6 with the workspace D-Bus QML module, kpackagetool6, systemd user
 services, Python 3, python3-dbus, python3-gobject, python3-requests,
-python3-keyring and python3-secretstorage. An unlocked Secret Service provider
-such as KDE Wallet is required. Atlas does not fall back to plaintext tokens.
+python3-keyring and python3-secretstorage. Atlas uses KDE Wallet 6 directly. Secret Service is used only to look for
+credentials from older versions. Atlas never writes tokens to plaintext files.
 
-Run these commands as your desktop user from the extracted atlas-kde directory.
-Replace the example host with your own API origin. Never enter a password on
-the command line.
-
-```sh
-bash install.sh
-/usr/bin/python3 ~/.local/lib/atlas-capture/atlas.py login https://your-atlas-api.example
-systemctl --user restart atlas-capture.service
-```
+Run `bash install.sh` from the extracted atlas-kde directory as your desktop user.
+After upgrading, log out of Plasma and back in if the old panel UI is still cached.
 
 The installer copies the helper, installs the plasmoid and enables the
 companion for graphical logins. The separate .plasmoid file alone contains
 only the UI. Use **Add Widgets** in Plasma edit mode and search for Atlas.
-Place it on the desktop or in a panel. Select Sync after the first login.
+Place it on the desktop or in a panel. Choose **Sign in** and approve the
+connection in your default browser within three minutes. The browser returns
+a one-time code to a temporary listener on 127.0.0.1. Only the requesting
+helper can redeem it. Approve only requests you started. If prompted, unlock
+KDE Wallet. To disconnect, open Settings → Connected devices in the web app.
+
+Browser sign-in uses myatlaslog.vercel.app and atlas-api-theta-five.vercel.app.
+For self-hosted instances the optional command is
+`/usr/bin/python3 ~/.local/lib/atlas-capture/atlas.py login API_URL` followed
+by `systemctl --user restart atlas-capture.service`.
 Only use HTTP with a loopback development server.
 
 ## Everyday use
@@ -45,8 +47,8 @@ failures retry with increasing delays. A conflict shows both states.
 A rejected purchase stays in the queue for retry after correcting the server
 issue. There is no local purchase editor in this preview.
 
-The queue is bound to one server and owner. For expired credentials repeat
-the login command for that same account. Do not delete the cache to fix login.
+The queue is bound to one server and owner. For expired credentials select
+Sign in for that same account. Do not delete the cache to fix login.
 The local database, including pending purchases, lives under
 `$XDG_DATA_HOME/atlas-capture` or `~/.local/share/atlas-capture`. Local data
 is protected by user permissions, not independently encrypted. Protect the
@@ -66,7 +68,7 @@ kpackagetool6 -t Plasma/Applet -r org.atlas.capture
 
 Logout refuses to discard pending writes. If blocked, restart the service,
 resolve the queue and try again. If the API cannot revoke a session, the
-helper reports this and still removes the local Secret Service credential.
+helper reports this and still removes the local KDE Wallet credential.
 Check the Atlas Plasma entry in the wallet if the wallet was locked.
 Remove the helper folder and the atlas-capture.service file in your systemd
 user directory, then run `systemctl --user daemon-reload`. Local history is

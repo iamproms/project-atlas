@@ -1,3 +1,4 @@
+import { Devices } from "./Devices";
 import React, { useState, useEffect } from 'react';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import api from '../api/client';
@@ -58,6 +59,7 @@ export default function ProfilePage() {
             </div>
 
             <div className="space-y-6">
+                <Devices />
                 <section className="notion-card p-6">
                     <div className="flex items-center justify-between mb-6">
                         <h3 className="text-xs font-bold uppercase tracking-widest text-text-secondary">Account Info</h3>

@@ -305,3 +305,10 @@ class LegacyAccount(Base):
     currency: Mapped[str] = mapped_column(String(3), default="NGN")
     is_default: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+# Keep the original Alembic foundation schema frozen.
+from sqlalchemy import Column
+sessions.append_column(Column("device", String(32)))
+sessions.append_column(Column("connected", DateTime(timezone=True)))
+sessions.append_column(Column("expires", DateTime(timezone=True)))
+sessions.append_column(Column("challenge", String(43)))

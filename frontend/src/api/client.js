@@ -38,7 +38,8 @@ async function rotate(storage, token) {
     } catch (error) {
         if (error.response?.status === 401 && storage.getItem('refresh_token') === token) {
             clearSession();
-            window.location.assign('/login');
+            if (window.location.pathname === '/connect/kde') window.location.reload();
+            else window.location.assign('/login');
         }
         throw error;
     }

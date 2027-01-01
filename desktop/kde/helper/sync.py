@@ -4,7 +4,7 @@ import json
 from urllib.parse import urlsplit
 
 import requests
-from keyring.backends.SecretService import Keyring
+from wallet import Wallet, WalletUnavailable
 
 
 class SessionExpired(Exception):
@@ -24,9 +24,10 @@ def validate_server(server):
 class Remote:
     def __init__(self, store):
         self.store = store
-        self.wallet = Keyring()
+        self.wallet = Wallet(store)
         self.http = requests.Session()
         self.http.trust_env = False
+        self.http.headers["User-Agent"] = "Atlas-Plasma/0.1.3"
         self.tokens = None
 
     def request(self, method, path, **kwargs):
@@ -55,9 +56,14 @@ class Remote:
             raise SessionExpired()
         self.server = validate_server(identity[0])
         self.key = self.server + "/" + identity[1]
-        secret = self.wallet.get_password("Atlas Plasma", self.key)
+        try:
+            secret = self.wallet.get_password("Atlas Plasma", self.key)
+        except Exception as exc:
+            raise WalletUnavailable() from exc
         if not secret:
-            raise SessionExpired()
+            if self.store.read("wallet"):
+                raise SessionExpired()
+            raise WalletUnavailable()
         self.tokens = json.loads(secret)
 
     def call(self, method, path, body=None):

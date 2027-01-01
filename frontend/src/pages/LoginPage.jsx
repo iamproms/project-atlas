@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, useLocation, Link } from 'react-router-dom';
 import api from '../api/client';
 import loginHero from '../assets/login-hero.png';
 import { ArrowRight, Lock, Mail } from 'lucide-react';
@@ -14,6 +14,7 @@ export default function LoginPage() {
     const [isLoading, setIsLoading] = useState(false);
     const { login } = useAuth();
     const navigate = useNavigate();
+    const desktop = useLocation().state?.desktop;
 
     const handleSubmit = async (e) => {
         e.preventDefault();
@@ -21,7 +22,7 @@ export default function LoginPage() {
         setIsLoading(true);
         try {
             await login(email, password, rememberMe);
-            navigate('/');
+            navigate(desktop ? { pathname: '/connect/kde', hash: desktop } : '/', { replace: true });
         } catch (err) {
             setError(err.response?.data?.detail || 'Failed to login');
         } finally {

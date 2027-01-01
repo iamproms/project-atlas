@@ -38,6 +38,39 @@ class Capture(unittest.TestCase):
         self.headers = {"Authorization": "Bearer " + self.tokens["access_token"]}
         self.day = datetime.now(ZONE).date()
 
+    def test_desktop_connection(self):
+        from hashlib import sha256
+        from base64 import urlsafe_b64encode
+        c = self.client
+        path = "/v2/devices"
+        verifier = secrets.token_urlsafe(32)
+        challenge = urlsafe_b64encode(sha256(verifier.encode()).digest()).decode().rstrip("=")
+        body = dict(challenge=challenge)
+        self.assertEqual(c.post(path + "/approve", json=body).status_code, 401)
+        code = c.post(path + "/approve", json=body, headers=self.headers).json()["code"]
+        self.assertEqual(len(c.get(path, headers=self.headers).json()), 1)
+        exchange = path + "/exchange"
+        self.assertEqual(c.post(exchange, json=dict(code=code, verifier="x"*43)).status_code, 400)
+        data = dict(code=code, verifier=verifier)
+        tokens = c.post(exchange, json=data).json()
+        kde = {"Authorization": "Bearer " + tokens["access_token"]}
+        self.assertEqual(c.post(exchange, json=data).status_code, 400)
+        self.assertEqual(c.get("/v2/accounts", headers=kde).status_code, 200)
+        rows = c.get(path, headers=self.headers).json()
+        self.assertEqual(len(rows), 2)
+        linked = next(r for r in rows if not r["current"])
+        self.assertEqual(linked["device"], "KDE Desktop")
+        target = path + "/" + linked["id"]
+        other = {"Authorization": "Bearer " + self.login()["access_token"]}
+        self.assertEqual(len(c.get(path, headers=other).json()), 1)
+        c.delete(target, headers=other)
+        self.assertEqual(c.get("/v2/accounts", headers=kde).status_code, 200)
+        self.assertEqual(c.delete(target, headers=kde).status_code, 400)
+        self.assertEqual(c.delete(target, headers=self.headers).status_code, 200)
+        self.assertEqual(c.get("/v2/accounts", headers=kde).status_code, 401)
+        self.assertEqual(c.post("/auth/refresh", json={"refresh_token": tokens["refresh_token"]}).status_code, 401)
+        self.assertEqual(c.get("/v2/accounts", headers=self.headers).status_code, 200)
+
     def test_sessions(self):
         c = self.client
         refresh = dict(refresh_token=self.tokens["refresh_token"])

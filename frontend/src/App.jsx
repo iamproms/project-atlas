@@ -1,3 +1,4 @@
+import { ConnectDesktop } from "./pages/Devices";
 import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -90,6 +91,7 @@ function App() {
                 <CommandPalette />
 
                 <Routes>
+                  <Route path="/connect/kde" element={<ConnectDesktop />} />
                   <Route path="/login" element={<LoginPage />} />
                   <Route path="/forgot-password" element={<ForgotPasswordPage />} />
                   <Route path="/reset-password" element={<ResetPasswordPage />} />

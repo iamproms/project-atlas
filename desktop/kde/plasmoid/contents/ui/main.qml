@@ -348,6 +348,13 @@ PlasmoidItem {
                     font.pointSize: Kirigami.Theme.smallFont.pointSize
                     text: (root.view.pending ? root.view.pending + " pending · " : "") + (root.view.status || "Connecting")
                 }
+                Controls.Button {
+                    visible: !!root.view.needsLogin
+                    text: "Sign in"
+                    icon.name: "internet-web-browser"
+                    enabled: !root.waiting && !root.view.busy
+                    onClicked: root.send({command:"login"})
+                }
                 IconAction {
                     text: "Sync now"
                     icon.name: "view-refresh"
